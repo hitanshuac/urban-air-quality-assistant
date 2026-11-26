@@ -74,8 +74,8 @@ describe("Deterministic Fallback, Resilience & Same-City Personalization", () =>
   const family = EVALUATOR_PERSONAS[1];
 
   it("enforces same-city 110001 personalization without leaking HEPA/purifier to no-purifier commuter", () => {
-    const commuterAdv = buildDeterministicAdvisory(snapshot, commuter, "gemini-2.5-flash", "Missing key");
-    const familyAdv = buildDeterministicAdvisory(snapshot, family, "gemini-2.5-flash", "Missing key");
+    const commuterAdv = buildDeterministicAdvisory(snapshot, commuter, "auto-discovered", "Missing key");
+    const familyAdv = buildDeterministicAdvisory(snapshot, family, "auto-discovered", "Missing key");
 
     expect(commuterAdv.meta.mode).toBe("deterministic_fallback");
     const commuterText = JSON.stringify(commuterAdv).toLowerCase();
@@ -94,10 +94,17 @@ describe("Deterministic Fallback, Resilience & Same-City Personalization", () =>
     expect(noKey.meta.mode).toBe("deterministic_fallback");
     expect(noKey.meta.fallbackReason).toContain("GEMINI_API_KEY");
 
+    const mockList = async () => ({
+      async *[Symbol.asyncIterator]() {
+        yield { name: "models/gemini-4-hydrogen", supportedActions: ["generateContent"] };
+      },
+    });
+
     const rateLimited = await generateGroundedAdvisory(snapshot, commuter, {
       apiKey: "fake",
       client: {
         models: {
+          list: mockList,
           generateContent: vi.fn(async () => {
             throw new Error("429 RESOURCE_EXHAUSTED");
           }),
@@ -111,6 +118,7 @@ describe("Deterministic Fallback, Resilience & Same-City Personalization", () =>
       apiKey: "fake",
       client: {
         models: {
+          list: mockList,
           generateContent: vi.fn(async () => ({ text: "not-valid-json" })),
         },
       },
@@ -134,6 +142,11 @@ describe("Deterministic Fallback, Resilience & Same-City Personalization", () =>
         apiKey: "fake",
         client: {
           models: {
+            list: async () => ({
+              async *[Symbol.asyncIterator]() {
+                yield { name: "models/gemini-4-hydrogen", supportedActions: ["generateContent"] };
+              },
+            }),
             generateContent: vi.fn(async (params) => {
               capturedContents = params.contents;
               return {
@@ -156,7 +169,7 @@ describe("Deterministic Fallback, Resilience & Same-City Personalization", () =>
       snapshot,
       commuter,
       "Aaj bahar morning walk kab karu aur khidki kab kholu?",
-      "gemini-2.5-flash",
+      "auto-discovered",
       "Rate limit",
     );
     expect(detHinglish.languageDetected).toBe("hinglish");

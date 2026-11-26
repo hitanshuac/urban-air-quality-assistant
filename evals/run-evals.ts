@@ -65,7 +65,7 @@ async function main(): Promise<void> {
     snapshots.set(pin, AirQualitySnapshotSchema.parse(res.data));
   }
 
-  let detectedModel = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  let detectedModel = process.env.GEMINI_MODEL?.trim() || "dynamic-discovery";
 
   for (const testCase of ADVISORY_EVAL_CASES) {
     const snap = snapshots.get(testCase.pincode);

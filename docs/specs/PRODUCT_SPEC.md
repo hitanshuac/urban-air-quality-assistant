@@ -29,7 +29,7 @@ Canonical product requirements derived from `HANDOVER.md`. Every requirement (`P
 
 ## 4. Grounded GenAI & Workspace Tabs (`#advisory`)
 
-- **PM-12:** Gemini (`@google/genai`, `gemini-3.5-flash-lite` default via `GEMINI_MODEL`) SHALL receive XML-delimited `<air_quality_snapshot>` and `<user_profile>` blocks with `systemInstruction` isolation and Zod-verified `responseSchema` JSON output; Gemini MUST NEVER invent or recalculate AQI/PM2.5/time numbers.
+- **PM-12:** Gemini (`@google/genai` resolved dynamically via `ai.models.list()`, optional `GEMINI_MODEL` override) SHALL receive XML-delimited `<air_quality_snapshot>` and `<user_profile>` blocks with `systemInstruction` isolation and Zod-verified `responseSchema` JSON output; Gemini MUST NEVER invent or recalculate AQI/PM2.5/time numbers.
 - **PM-13:** On Gemini 429, timeout, or missing `GEMINI_API_KEY`, `/api/advisory` and `/api/chat` SHALL return a persona-aware deterministic fallback tagged honestly as `meta: { mode: "deterministic_fallback", model, fallbackReason }`, never logged server-side as `status: "OK"`.
 - **PM-14:** The Action Hub SHALL organize guidance into 4 tabs: (1) Routine Planner (Morning/Afternoon/Evening cards with `<=25`-word action + impact strip), (2) Indoor Hacks, (3) Sustainable Swaps & Impact Simulator, and (4) Grounded Chat supporting English and Hindi/Hinglish queries.
 

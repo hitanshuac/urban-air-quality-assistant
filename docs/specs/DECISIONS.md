@@ -12,7 +12,7 @@ Traceable engineering requirements (`ENG-n`) and Architecture Decision Records (
 - **ENG-4:** Outbound server HTTP calls MUST only target the allowlisted hosts (`aniket-thapa.github.io`, `api.waqi.info`, `air-quality-api.open-meteo.com`, `api.open-meteo.com`, `geocoding-api.open-meteo.com`, `generativelanguage.googleapis.com`) with strict timeouts; `data.gov.in` SHALL NOT be called at runtime.
 - **ENG-5:** `next.config.ts` MUST externalize `better-sqlite3` (`serverExternalPackages`) and apply hardened headers (`Content-Security-Policy` allowing `https://tiles.openfreemap.org` + `blob:` workers, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`).
 - **ENG-6:** Zero secrets (`GEMINI_API_KEY`, `WAQI_API_TOKEN`) in `NEXT_PUBLIC_*` or client code; zero `dangerouslySetInnerHTML`, `eval()`, `localStorage`, `sessionStorage`, `indexedDB`, `document.cookie`, or raw SQL interpolation.
-- **ENG-7:** `@google/genai` (`gemini-3.5-flash-lite` default via `GEMINI_MODEL`) MUST wrap `<air_quality_snapshot>` and `<user_profile>` in XML delimiters, isolate rules in `systemInstruction`, enforce `responseSchema` JSON, validate via Zod, and tag fallbacks honestly via `meta.mode = "deterministic_fallback"` without logging `status: "OK"`.
+- **ENG-7:** `@google/genai` (dynamic model discovery via `ai.models.list()`, optional `GEMINI_MODEL` override, omitting deprecated `temperature`) MUST wrap `<air_quality_snapshot>` and `<user_profile>` in XML delimiters, isolate rules in `systemInstruction`, enforce `responseSchema` JSON, validate via Zod, and tag fallbacks honestly via `meta.mode = "deterministic_fallback"` without logging `status: "OK"`.
 
 ---
 

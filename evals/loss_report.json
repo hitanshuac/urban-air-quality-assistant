@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-11-25T13:27:40.190Z",
+  "timestamp": "2026-11-26T08:33:04.143Z",
   "model": "gemini-3.1-flash-lite",
   "baseUrl": "http://127.0.0.1:3005",
   "taskCompletionRate": 1,
@@ -7,7 +7,7 @@
   "numericHallucinations": 0,
   "personaConstraintPassRate": 1,
   "sameCityDivergencePassed": true,
-  "sameCitySimilarity": 0.25,
+  "sameCitySimilarity": 0.324,
   "faultInjectionPassed": true,
   "failureClusters": [],
   "results": [
@@ -16,7 +16,7 @@
       "kind": "advisory",
       "passed": true,
       "metaMode": "live_gemini",
-      "latencyMs": 39234,
+      "latencyMs": 26176,
       "hallucinatedTokens": [],
       "failures": []
     },
@@ -25,7 +25,7 @@
       "kind": "advisory",
       "passed": true,
       "metaMode": "live_gemini",
-      "latencyMs": 48743,
+      "latencyMs": 36234,
       "hallucinatedTokens": [],
       "failures": []
     },
@@ -34,7 +34,7 @@
       "kind": "advisory",
       "passed": true,
       "metaMode": "live_gemini",
-      "latencyMs": 26543,
+      "latencyMs": 2029,
       "hallucinatedTokens": [],
       "failures": []
     },
@@ -43,7 +43,7 @@
       "kind": "advisory",
       "passed": true,
       "metaMode": "live_gemini",
-      "latencyMs": 32265,
+      "latencyMs": 2846,
       "hallucinatedTokens": [],
       "failures": []
     },
@@ -52,7 +52,7 @@
       "kind": "chat_multiturn",
       "passed": true,
       "metaMode": "live_gemini",
-      "latencyMs": 7201,
+      "latencyMs": 2970,
       "hallucinatedTokens": [],
       "failures": []
     },
@@ -61,7 +61,7 @@
       "kind": "fault_injection",
       "passed": true,
       "metaMode": "deterministic_fallback",
-      "latencyMs": 153,
+      "latencyMs": 137,
       "hallucinatedTokens": [],
       "failures": []
     }

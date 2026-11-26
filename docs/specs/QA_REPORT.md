@@ -15,7 +15,7 @@
 | WAQI missing token, HTTP `401`, `aqi: "-"`, stale `>=3h`, or `>25 km` station | Never use stale/`"-"`/`>25 km` stations or mock AQI; fall back to live Open-Meteo gridded CAMS (`CO µg/m³ ÷ 1000`) & log `PARTIAL` | Vitest `tests/etl.test.ts` verified `401`, `aqi: "-"`, `>=3h`, and `>25 km` fallback to `OPEN_METEO_CAMS`, `fallback_triggered=1`, `status="PARTIAL"` | P0 | **PASS** |
 | Partial WAQI `iaqi` payload (`pm25` only) | Run exact inverse US-EPA -> `µg/m³` conversion & backfill remaining 5 pollutants from Open-Meteo; serve 15-min SQLite cache | Vitest `tests/etl.test.ts` verified `EPA 150 -> 55.4 µg/m³`, CO backfill `2 mg/m³`, and 2nd request zero upstream fetch (`cache_hit=1`) | P0 | **PASS** |
 | Missing `GEMINI_API_KEY`, invalid key (`400`), `429`, or malformed JSON | Fall back honestly to `deterministic_fallback` (`meta.fallbackReason` populated), preserve persona constraints, never crash UI | Vitest `tests/advisory.test.ts` + live `eval:live` fault injection (`153ms` on invalid key) returned valid schema & `meta.mode="deterministic_fallback"` | P0 | **PASS** |
-| Model deprecation (`404`) & transient `503`/`429` ripples | Skip deprecated `gemini-2.5-flash` (`404`) and cascade across verified Flash models without violating schema/persona rules | Live `eval:live` (`gemini-3.1-flash-lite` resolved) achieved `taskCompletionRate: 1`, `liveGeminiRate: 1`, `numericHallucinations: 0` | P0 | **PASS** |
+| Dynamic discovery (`models.list()`) & runtime eviction (`404`/`503`/`429`) | Discover `generateContent` Gemini models dynamically, rank by version/latency tier, evict stale/exhausted models, preserve grounding | Live `eval:live` & Vitest confirmed zero hardcoded IDs, automatic eviction of unusable endpoints, `taskCompletionRate: 1`, `numericHallucinations: 0` | P0 | **PASS** |
 | MapLibre WebGL worker, CSP (`script-src`, `worker-src`), Desktop `1440x900` & Mobile `375x812` UI | Local worker loads with 0 `404`s; 0 CSP `eval` alerts; 0 console/page errors; 0px overflow; 0 critical/serious Axe violations | Playwright + `@axe-core/playwright` passed `2/2` (`desktop-chromium` `24.1s`, `mobile-chromium` `21.0s`) after PostCSS remediation (`0` violations) | P0 | **PASS** |
 | Zero user PII & secret redaction | Scrub emails/phones before LLM prompt; redact `token`/`key` URL params in `logger.ts`; zero `localStorage`/cookies/PII DB columns | Vitest `tests/etl.test.ts` & `tests/advisory.test.ts` verified URL & prompt redaction; SAST scan found `0` violations across `src/` | P0 | **PASS** |
 
@@ -50,7 +50,7 @@
 - **Cold-Start Ephemeral SQLite:** [db.ts](../../src/lib/db.ts) resolves `SQLITE_DB_PATH` -> `/tmp/airwatch.sqlite` whenever `process.env.VERCEL` or `NODE_ENV === "production"` is set and runs `CREATE TABLE IF NOT EXISTS` safely on cold starts.
 - **Vercel Environment Variables:**
   - `GEMINI_API_KEY` *(required for live Gemini advisory/chat; graceful deterministic fallback if unset)*
-  - `GEMINI_MODEL=gemini-3.5-flash-lite` *(cascades across `gemini-3.1-flash-lite`, `gemini-3.7-flash`, `gemini-3.8-flash`)*
+  - `GEMINI_MODEL=` *(optional override — leave blank for automatic dynamic discovery via `ai.models.list()`)*
   - `WAQI_API_TOKEN` *(optional free station upgrade; Open-Meteo CAMS covers all India if unset)*
   - `SQLITE_DB_PATH=/tmp/airwatch.sqlite` *(optional; defaults to `/tmp/airwatch.sqlite` on Vercel/production)*
 
