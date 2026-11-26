@@ -1,103 +1,198 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useRef, useState } from "react";
+import GroundedChatTab from "@/components/GroundedChatTab";
+import ImpactSimulatorTab from "@/components/ImpactSimulatorTab";
+import IndoorHacksTab from "@/components/IndoorHacksTab";
+import ProfileDrawer from "@/components/ProfileDrawer";
+import RoutineTab from "@/components/RoutineTab";
+import SmogForecastChart from "@/components/SmogForecastChart";
+import TelemetryPanel from "@/components/TelemetryPanel";
+import TopSearchBar from "@/components/TopSearchBar";
+import { getDefaultPersona } from "@/config/personas";
+import type { AdvisoryResponse, AirQualitySnapshot, UserProfile } from "@/lib/schemas";
+
+const CityAqiMap = dynamic(() => import("@/components/CityAqiMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[260px] animate-pulse rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-4 lg:h-[320px]" />
+  ),
+});
+
+type ActionTab = "routine" | "indoor" | "simulator" | "chat";
+
+const TABS: Array<{ id: ActionTab; label: string }> = [
+  { id: "routine", label: "Routine Planner" },
+  { id: "indoor", label: "Indoor Hacks" },
+  { id: "simulator", label: "Swaps & Simulator" },
+  { id: "chat", label: "Grounded Chat" },
+];
+
+export default function HomePage() {
+  const [profile, setProfile] = useState<UserProfile>(() => getDefaultPersona());
+  const [activePersonaId, setActivePersonaId] = useState<string | null>(() => getDefaultPersona().id);
+  const [snapshot, setSnapshot] = useState<AirQualitySnapshot | null>(null);
+  const [advisory, setAdvisory] = useState<AdvisoryResponse | null>(null);
+  const [loadingTelemetry, setLoadingTelemetry] = useState(true);
+  const [loadingAdvisory, setLoadingAdvisory] = useState(true);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<ActionTab>("routine");
+
+  const aqiAbortRef = useRef<AbortController | null>(null);
+  const advAbortRef = useRef<AbortController | null>(null);
+  const advSeqRef = useRef(0);
+
+  const fetchAdvisory = useCallback(async (snap: AirQualitySnapshot, targetProfile: UserProfile) => {
+    advAbortRef.current?.abort();
+    const controller = new AbortController();
+    advAbortRef.current = controller;
+    const seq = ++advSeqRef.current;
+    setLoadingAdvisory(true);
+    try {
+      const res = await fetch("/api/advisory", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ snapshot: snap, profile: targetProfile }),
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error("Advisory request failed");
+      const data = (await res.json()) as AdvisoryResponse;
+      if (seq === advSeqRef.current) setAdvisory(data);
+    } catch (err) {
+      if ((err as Error).name !== "AbortError" && seq === advSeqRef.current) {
+        setAdvisory(null);
+      }
+    } finally {
+      if (seq === advSeqRef.current) setLoadingAdvisory(false);
+    }
+  }, []);
+
+  const loadPinAndAdvisory = useCallback(
+    async (targetPin: string, targetProfile: UserProfile, forceRefresh = false) => {
+      aqiAbortRef.current?.abort();
+      const controller = new AbortController();
+      aqiAbortRef.current = controller;
+      setLoadingTelemetry(true);
+      setPinError(null);
+      setAdvisory(null);
+      setLoadingAdvisory(true);
+
+      try {
+        const qs = forceRefresh ? `?pincode=${targetPin}&refresh=true` : `?pincode=${targetPin}`;
+        const res = await fetch(`/api/air-quality${qs}`, { signal: controller.signal });
+        const body = (await res.json()) as AirQualitySnapshot & { error?: string };
+        if (!res.ok) throw new Error(body.error ?? `Unable to fetch PIN ${targetPin}`);
+        setSnapshot(body);
+        setLoadingTelemetry(false);
+        void fetchAdvisory(body, targetProfile);
+      } catch (err) {
+        if ((err as Error).name === "AbortError") return;
+        setPinError(err instanceof Error ? err.message : "Failed to load air quality data.");
+        setLoadingTelemetry(false);
+        setLoadingAdvisory(false);
+      }
+    },
+    [fetchAdvisory],
+  );
+
+  useEffect(() => {
+    const initial = getDefaultPersona();
+    void loadPinAndAdvisory(initial.pincode, initial);
+    return () => {
+      aqiAbortRef.current?.abort();
+      advAbortRef.current?.abort();
+    };
+  }, [loadPinAndAdvisory]);
+
+  const handleSelectPin = (pin: string, forceRefresh = false) => {
+    const nextProfile: UserProfile = { ...profile, pincode: pin };
+    setProfile(nextProfile);
+    if (pin !== profile.pincode) setActivePersonaId(null);
+    void loadPinAndAdvisory(pin, nextProfile, forceRefresh);
+  };
+
+  const handleSelectPersona = (persona: UserProfile) => {
+    setActivePersonaId(persona.id);
+    setProfile(persona);
+    if (snapshot && snapshot.pincode === persona.pincode) {
+      setAdvisory(null);
+      void fetchAdvisory(snapshot, persona);
+      return;
+    }
+    void loadPinAndAdvisory(persona.pincode, persona);
+  };
+
+  const handleUpdateProfile = (next: UserProfile) => {
+    setActivePersonaId(null);
+    setProfile(next);
+    if (snapshot) {
+      void fetchAdvisory(snapshot, next);
+    }
+  };
+
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+      <TopSearchBar
+        activePin={profile.pincode}
+        activePersonaId={activePersonaId}
+        snapshot={snapshot}
+        loadingTelemetry={loadingTelemetry}
+        pinError={pinError}
+        onSelectPin={handleSelectPin}
+        onSelectPersona={handleSelectPersona}
+      />
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
+      <main id="main-content" className="mx-auto max-w-7xl px-4 py-5 sm:px-6">
+        <div className="grid grid-cols-12 items-start gap-5">
+          <div className="col-span-12 space-y-5 lg:col-span-5">
+            <TelemetryPanel
+              snapshot={snapshot}
+              loading={loadingTelemetry}
+              error={pinError}
+              onRetry={() => handleSelectPin(profile.pincode, true)}
             />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+            <CityAqiMap snapshot={snapshot} />
+            <SmogForecastChart snapshot={snapshot} />
+          </div>
+
+          <div className="col-span-12 space-y-4 lg:col-span-7">
+            <ProfileDrawer profile={profile} homeSnapshot={snapshot} onChangeProfile={handleUpdateProfile} />
+
+            <section className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF]" aria-label="Personalized Action Hub">
+              <div className="no-scrollbar flex items-center gap-1 overflow-x-auto border-b border-[#E2E8F0] px-4" role="tablist">
+                {TABS.map((tab) => {
+                  const selected = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      id={`tab-${tab.id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      aria-controls={`panel-${tab.id}`}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`relative shrink-0 whitespace-nowrap px-3.5 py-3.5 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] ${
+                        selected ? "text-[#1D4ED8]" : "text-[#475569] hover:text-[#0F172A]"
+                      }`}
+                    >
+                      {tab.label}
+                      {selected && <span className="absolute right-0 bottom-0 left-0 h-[3px] rounded-t-full bg-[#1D4ED8]" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div id={`panel-${activeTab}`} role="tabpanel" aria-labelledby={`tab-${activeTab}`} className="p-4 sm:p-5">
+                {activeTab === "routine" && <RoutineTab advisory={advisory} loading={loadingAdvisory} />}
+                {activeTab === "indoor" && <IndoorHacksTab advisory={advisory} loading={loadingAdvisory} />}
+                {activeTab === "simulator" && <ImpactSimulatorTab snapshot={snapshot} profile={profile} advisory={advisory} />}
+                {activeTab === "chat" && <GroundedChatTab snapshot={snapshot} profile={profile} />}
+              </div>
+            </section>
+          </div>
         </div>
       </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
     </div>
   );
 }

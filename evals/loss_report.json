@@ -1,0 +1,69 @@
+{
+  "timestamp": "2026-11-25T13:27:40.190Z",
+  "model": "gemini-3.1-flash-lite",
+  "baseUrl": "http://127.0.0.1:3005",
+  "taskCompletionRate": 1,
+  "liveGeminiRate": 1,
+  "numericHallucinations": 0,
+  "personaConstraintPassRate": 1,
+  "sameCityDivergencePassed": true,
+  "sameCitySimilarity": 0.25,
+  "faultInjectionPassed": true,
+  "failureClusters": [],
+  "results": [
+    {
+      "id": "delhi-asthma-commuter-110001",
+      "kind": "advisory",
+      "passed": true,
+      "metaMode": "live_gemini",
+      "latencyMs": 39234,
+      "hallucinatedTokens": [],
+      "failures": []
+    },
+    {
+      "id": "delhi-family-kids-senior-110001",
+      "kind": "advisory",
+      "passed": true,
+      "metaMode": "live_gemini",
+      "latencyMs": 48743,
+      "hallucinatedTokens": [],
+      "failures": []
+    },
+    {
+      "id": "kolkata-runner-700001",
+      "kind": "advisory",
+      "passed": true,
+      "metaMode": "live_gemini",
+      "latencyMs": 26543,
+      "hallucinatedTokens": [],
+      "failures": []
+    },
+    {
+      "id": "satara-tier3-415001",
+      "kind": "advisory",
+      "passed": true,
+      "metaMode": "live_gemini",
+      "latencyMs": 32265,
+      "hallucinatedTokens": [],
+      "failures": []
+    },
+    {
+      "id": "delhi-family-multiturn-hinglish-110001",
+      "kind": "chat_multiturn",
+      "passed": true,
+      "metaMode": "live_gemini",
+      "latencyMs": 7201,
+      "hallucinatedTokens": [],
+      "failures": []
+    },
+    {
+      "id": "fault-injection-invalid-gemini-key",
+      "kind": "fault_injection",
+      "passed": true,
+      "metaMode": "deterministic_fallback",
+      "latencyMs": 153,
+      "hallucinatedTokens": [],
+      "failures": []
+    }
+  ]
+}

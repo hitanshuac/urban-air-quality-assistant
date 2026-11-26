@@ -27,7 +27,7 @@ Graded on **TWO gates**:
 - **Styling:** Tailwind CSS (solid surfaces only — NO `backdrop-filter`, NO `blur()`, NO neon gradients, NO `rgba()` washed panels).
 - **Charts & Map:** Recharts (24h Smog Area Chart) + **MapLibre GL JS** with **OpenFreeMap `Positron`** zero-key vector tiles (lazy-loaded via `next/dynamic({ ssr: false })`).
 - **ETL Storage:** Server-side **SQLite (`better-sqlite3`)** strictly for **public environmental/pincode telemetry** (`./data/airwatch.sqlite` in dev, `/tmp/airwatch.sqlite` in serverless/prod via `SQLITE_DB_PATH`). **Zero user PII** in DB, zero `localStorage`, zero `sessionStorage`, zero cookies, zero auth.
-- **Validation & GenAI:** Zod (single source of truth at every API/LLM boundary) + `@google/genai` (`gemini-2.5-flash` default, configurable via `GEMINI_MODEL`).
+- **Validation & GenAI:** Zod (single source of truth at every API/LLM boundary) + `@google/genai` (`gemini-3.5-flash-lite` default via `GEMINI_MODEL`, with live Flash cascade across `gemini-3.1-flash-lite` / `gemini-3.7-flash` / `gemini-3.8-flash`).
 - **3-Tier Testing:** `Vitest` (unit/ETL) + Unmocked Live Agent Eval (`evals/run-evals.ts` -> `evals/loss_report.json`) + `Playwright` + `@axe-core/playwright` (1440px desktop & 375px mobile WCAG AA).
 
 ### 5-Tier Safety & Engineering Guardrails
@@ -58,7 +58,7 @@ All external APIs are **100% free** (zero paid APIs, zero credit cards). **`data
 | **2. Live Ground Stations (Optional Upgrade)** | `https://api.waqi.info/v2/map/bounds/?latlng={s},{w},{n},{e}&token=...`<br>`https://api.waqi.info/feed/@{uid}/?token=...` | Optional free `WAQI_API_TOKEN` | **TRAP #1:** `/v2/map/bounds/` returns ONLY `{ uid, lat, lon, aqi (string, can be "-"), station: { name, time } }`. Filter out `aqi === "-"` and readings >3h old.<br>**TRAP #2:** `/feed/` returns `iaqi.{pm25,pm10,no2,so2,o3,co}.v` as **US-EPA AQI sub-indices (0–500), NOT raw `µg/m³`!** MUST run exact unit-tested inverse US-EPA -> `µg/m³` conversion before CPCB NAQI or cigarette math. Only match ground station if Haversine distance <= 25 km. |
 | **3. Live Raw Pollutants, 48h Forecast & Universal Rural Fallback** | `https://air-quality-api.open-meteo.com/v1/air-quality` (`current` + `hourly`: `pm2_5, pm10, nitrogen_dioxide, sulphur_dioxide, ozone, carbon_monoxide`, `timezone=Asia/Kolkata`)<br>`https://api.open-meteo.com/v1/forecast` (`current`: `temperature_2m, relative_humidity_2m, wind_speed_10m`) | **Zero key** (always-on) | **TRAP #3:** Open-Meteo returns `carbon_monoxide` in **`µg/m³`**, whereas official Indian CPCB NAQI CO breakpoints are in **`mg/m³`** (0–34). ETL MUST divide `carbon_monoxide / 1000` before computing the CPCB CO sub-index.<br>Always powers the 24h smog curve, ventilation window, and serves as the 100% live gridded fallback when `WAQI_API_TOKEN` is unset or nearest station >25 km away. |
 | **4. Visual City Map** | **MapLibre GL JS** + `https://tiles.openfreemap.org/styles/positron` (Fallback mirror: LFMaps Positron) | **Zero key** | Zero watermarks (unlike keyless CARTO since Sept 2026). Must allow `https://tiles.openfreemap.org` in CSP `connect-src`/`img-src` and `worker-src 'self' blob:`. |
-| **5. GenAI Engine** | `@google/genai` (`gemini-2.5-flash` via `GEMINI_MODEL`) | `GEMINI_API_KEY` (server-only) | Use `systemInstruction` isolation + XML-delimited `<air_quality_snapshot>` & `<user_profile>` + strict `responseMimeType: "application/json"` + `responseSchema`, re-validated by Zod. |
+| **5. GenAI Engine** | `@google/genai` (`gemini-3.5-flash-lite` default via `GEMINI_MODEL` with Flash cascade) | `GEMINI_API_KEY` (server-only) | Use `systemInstruction` isolation + XML-delimited `<air_quality_snapshot>` & `<user_profile>` + strict `responseMimeType: "application/json"` + `responseSchema`, re-validated by Zod. |
 
 ---
 
@@ -147,4 +147,33 @@ Parameterized queries only. Public telemetry only (zero PII):
 ├── evals/                             # Tier 2: Unmocked live agent eval + loss_report.json
 └── e2e/                               # Tier 3: Playwright + @axe-core/playwright desktop/mobile E2E
 ```
+
+---
+
+## 7. 3-Tier Testing & Google-Standard Agent Eval Flywheel
+
+1. **Tier 1 (`npm run test` via Vitest):**
+   - Official CPCB NAQI breakpoints across all 6 pollutants (`PM2.5`, `PM10`, `NO2`, `SO2`, `O3`, and Open-Meteo `CO µg/m³ ÷ 1000 -> mg/m³`).
+   - Exact inverse US-EPA AQI -> `µg/m³` conversion for WAQI `iaqi.*.v` sub-indices.
+   - Berkeley Earth cigarette equivalence (`round(pm25 / 22, 1)`), Best 2-Hr Ventilation Window rolling minimum, Winter Inversion Risk (`HIGH`/`MODERATE`/`LOW`), and ARAI/IPCC CO₂ & PM2.5 simulator math.
+   - India Pincode `null`-coordinate filtering (`lat ∈ [6, 38], lon ∈ [68, 98]`) + Open-Meteo Geocoding fallback, plus Zod rejection of malformed/stale WAQI (`aqi: "-"`, `>=3h`) payloads.
+2. **Tier 2 (`npm run eval:live` -> `evals/loss_report.json`):**
+   - Unmocked live hits to `/api/advisory` & `/api/chat` (MUST FAIL LOUDLY if `meta.mode !== "live_gemini"` on normal live cases).
+   - Same-city persona pair (`110001` asthma solo car commuter with no purifier vs. family with 2 kids & senior + HEPA), multi-turn Hinglish chat, and WAQI/Gemini fault-injection tests.
+   - Programmatic zero-numeric-hallucination audit against `AirQualitySnapshot`, persona `must_have`/`must_not_have` checks (zero purifier device steps for no-purifier budget profiles), and P0–P4 failure clusters.
+3. **Tier 3 (`npm run test:e2e` via Playwright + `@axe-core/playwright`):**
+   - Desktop (`1440x900`) & mobile (`375x812`) real clicks across personas, custom PIN (`400001`), all 4 tabs, simulator toggles, profile drawer, and chat asserting 0 console errors, 0 horizontal overflow, 0 clipped tooltips/popovers, and 0 critical/serious WCAG 2.1 AA violations.
+
+---
+
+## 8. Phase-by-Phase Execution Gates
+
+- **Phase 0:** Specs (`PRODUCT_SPEC.md`, `DESIGN_SPEC.md`, `DECISIONS.md`), `.env.example`, hardened `next.config.ts` (`serverExternalPackages` + CSP), `package.json` scripts, `vitest.config.ts`, `playwright.config.ts`.
+- **Phase 1:** Canonical Zod schemas (`src/lib/schemas.ts`), `src/config/cpcb-breakpoints.ts`, `src/config/personas.ts`, `src/lib/cpcb-math.ts`, and Tier 1 Vitest unit tests (`tests/cpcb-math.test.ts`).
+- **Phase 2:** `src/lib/logger.ts`, SQLite ETL DB (`src/lib/db.ts`), `src/lib/pincode-resolver.ts`, `src/lib/aqi-etl.ts`, `src/app/api/air-quality/route.ts`, and `tests/etl.test.ts` (+ live verification on PINs `110001`, `700001`, and a Tier-3 PIN).
+- **Phase 3:** `src/lib/gemini-client.ts`, `src/lib/deterministic-advisory.ts`, `src/app/api/advisory/route.ts`, `src/app/api/chat/route.ts`.
+- **Phase 4:** Clean progressive UI (`src/components/*`, `src/app/page.tsx`, `src/app/layout.tsx`) strictly honoring `UX-1..11` (solid surfaces, zero dev plumbing, lazy MapLibre Positron map, Recharts 24h curve).
+- **Phase 5:** Tier 2 unmocked live eval harness (`evals/run-evals.ts` -> `evals/loss_report.json`) + Tier 3 Playwright/Axe E2E (`e2e/dashboard.spec.ts`), remediating any P0/P1 failures.
+- **Phase 6:** Final QA Gate (`qa-production-guard`, `sast-compliance`, `zero-pii-leak-audit`, `circular-dep-guard`, `npm audit`, build gate -> `docs/specs/QA_REPORT.md` with binary GO/NO-GO verdict).
+
 
