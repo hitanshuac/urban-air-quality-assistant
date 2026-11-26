@@ -4,6 +4,9 @@ import { UpstreamAqiError } from "@/lib/etl-clients";
 import { PincodeNotFoundError, UpstreamPincodeError } from "@/lib/pincode-resolver";
 import { IndianPincodeSchema } from "@/lib/schemas";
 
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const rawPin = request.nextUrl.searchParams.get("pincode") ?? "";
   const parsedPin = IndianPincodeSchema.safeParse(rawPin);

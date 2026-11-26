@@ -61,15 +61,14 @@ npm run test:e2e     # Tier 3: Playwright (1440x900 & 375x812) + @axe-core/playw
 
 ---
 
-## Google Cloud Run Deployment
+## Vercel Deployment (GitHub -> Vercel Hobby Free Tier)
 
-Includes a multi-stage [Dockerfile](./Dockerfile) configured for `better-sqlite3` native bindings, ephemeral `/tmp/airwatch.sqlite` storage, and dynamic `$PORT` binding:
+Zero-Docker serverless deployment configured natively for Next.js 15 App Router, `serverExternalPackages: ["better-sqlite3"]`, ephemeral `/tmp/airwatch.sqlite` cold-start SQLite initialization, and `maxDuration = 60` on API routes:
 
-```bash
-gcloud run deploy urban-air-quality-assistant \
-  --source . \
-  --region asia-south1 \
-  --allow-unauthenticated \
-  --set-env-vars "NODE_ENV=production,SQLITE_DB_PATH=/tmp/airwatch.sqlite,GEMINI_MODEL=gemini-3.5-flash-lite" \
-  --set-secrets "GEMINI_API_KEY=GEMINI_API_KEY:latest"
-```
+1. **Import Repo on Vercel:** Connect `hitanshuac/urban-air-quality-assistant` (`main` branch) in Vercel (`Framework Preset: Next.js`, default `npm run build`).
+2. **Configure Vercel Environment Variables:**
+   - `GEMINI_API_KEY` *(required for live Gemini AI mode)*
+   - `GEMINI_MODEL=gemini-3.5-flash-lite`
+   - `WAQI_API_TOKEN` *(optional free AQICN station upgrade)*
+   - `SQLITE_DB_PATH=/tmp/airwatch.sqlite` *(optional — automatically defaults to `/tmp/airwatch.sqlite` when `VERCEL` or `NODE_ENV=production` is set)*
+3. **Deploy:** Push to `main` (or click **Deploy**); `/api/air-quality` runs `force-dynamic` with live Open-Meteo/WAQI feeds.

@@ -43,15 +43,16 @@
 
 ---
 
-## 4. Cloud Run & Production Deployment Readiness (`#deploy`)
+## 4. Vercel Serverless Deployment Readiness (`#deploy`)
 
-- **Container Build:** Multi-stage [Dockerfile](../../Dockerfile) (`node:20-bookworm-slim` with `python3 make g++` toolchain for `better-sqlite3` native compilation) + `.dockerignore`.
-- **Start Command & Port Binding:** `npx next start -H 0.0.0.0 -p ${PORT:-8080}` with `HEALTHCHECK` against `/api/air-quality?pincode=110001`.
-- **Environment Variables:**
-  - `GEMINI_API_KEY` *(required for live Gemini 3.x advisory/chat; graceful deterministic fallback if unset)*
-  - `GEMINI_MODEL` *(optional; defaults to `gemini-3.5-flash-lite` with cascade to `gemini-3.1-flash-lite`, `gemini-3.7-flash`, `gemini-3.8-flash`)*
+- **Platform:** **Vercel Hobby / Production** (GitHub -> Vercel git integration, zero Docker).
+- **Native Addon & Function Limits:** `serverExternalPackages: ["better-sqlite3"]` in [next.config.ts](../../next.config.ts); `maxDuration = 60` across `/api/air-quality`, `/api/advisory`, and `/api/chat`; `dynamic = "force-dynamic"` on `/api/air-quality`.
+- **Cold-Start Ephemeral SQLite:** [db.ts](../../src/lib/db.ts) resolves `SQLITE_DB_PATH` -> `/tmp/airwatch.sqlite` whenever `process.env.VERCEL` or `NODE_ENV === "production"` is set and runs `CREATE TABLE IF NOT EXISTS` safely on cold starts.
+- **Vercel Environment Variables:**
+  - `GEMINI_API_KEY` *(required for live Gemini advisory/chat; graceful deterministic fallback if unset)*
+  - `GEMINI_MODEL=gemini-3.5-flash-lite` *(cascades across `gemini-3.1-flash-lite`, `gemini-3.7-flash`, `gemini-3.8-flash`)*
   - `WAQI_API_TOKEN` *(optional free station upgrade; Open-Meteo CAMS covers all India if unset)*
-  - `SQLITE_DB_PATH` *(defaults to `./data/airwatch.sqlite` in dev and `/tmp/airwatch.sqlite` in `NODE_ENV=production` — writable ephemeral mount on Cloud Run)*
+  - `SQLITE_DB_PATH=/tmp/airwatch.sqlite` *(optional; defaults to `/tmp/airwatch.sqlite` on Vercel/production)*
 
 ---
 

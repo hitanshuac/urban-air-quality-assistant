@@ -38,8 +38,9 @@ interface PincodeRow {
 
 export function resolveSqlitePath(explicitPath?: string): string {
   if (explicitPath) return explicitPath;
-  if (process.env.SQLITE_DB_PATH) return process.env.SQLITE_DB_PATH;
-  return process.env.NODE_ENV === "production"
+  const configured = process.env.SQLITE_DB_PATH?.trim();
+  if (configured) return configured;
+  return process.env.VERCEL || process.env.NODE_ENV === "production"
     ? "/tmp/airwatch.sqlite"
     : path.join(process.cwd(), "data", "airwatch.sqlite");
 }

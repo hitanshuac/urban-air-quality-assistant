@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { generateGroundedAdvisory } from "@/lib/gemini-client";
 import { AdvisoryRequestSchema } from "@/lib/schemas";
 
+export const maxDuration = 60;
+
 export async function POST(request: NextRequest): Promise<NextResponse> {
   let rawBody: unknown;
   try {

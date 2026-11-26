@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { generateGroundedChat, scrubPii } from "@/lib/gemini-client";
 import { ChatRequestSchema } from "@/lib/schemas";
 
+export const maxDuration = 60;
+
 export async function POST(request: NextRequest): Promise<NextResponse> {
   let rawBody: unknown;
   try {
