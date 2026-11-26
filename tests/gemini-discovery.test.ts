@@ -2,7 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  demoteDiscoveredModel,
   getDynamicCandidateModels,
+  hasPromotedModel,
+  isModelAvailable,
   markModelUnavailable,
   promoteDiscoveredModel,
   rankDiscoveredGeminiModels,
@@ -89,6 +92,36 @@ describe("Dynamic Gemini Model Discovery", () => {
       if (found) matches.push(`${file}: ${found.join(", ")}`);
     }
     expect(matches).toEqual([]);
+  });
+
+  it("ranks stable GA models ahead of preview models and pushes demoted models behind healthy ones", async () => {
+    const ranked = rankDiscoveredGeminiModels([
+      { name: "models/gemini-3.8-flash-preview", supportedActions: ["generateContent"] },
+      { name: "models/gemini-3.5-flash-thinking", supportedActions: ["generateContent"] },
+      { name: "models/gemini-3.1-flash-lite", supportedActions: ["generateContent"] },
+    ]);
+    expect(ranked).toEqual(["gemini-3.1-flash-lite", "gemini-3.8-flash-preview"]);
+
+    const listSpy = vi.fn(async () => ({
+      async *[Symbol.asyncIterator]() {
+        yield { name: "models/gemini-4-hydrogen", supportedActions: ["generateContent"] };
+        yield { name: "models/gemini-3.5-flash-lite", supportedActions: ["generateContent"] };
+      },
+    }));
+
+    const initial = await getDynamicCandidateModels({ models: { list: listSpy } });
+    expect(initial).toEqual(["gemini-4-hydrogen", "gemini-3.5-flash-lite"]);
+
+    demoteDiscoveredModel("gemini-4-hydrogen");
+    const afterDemote = await getDynamicCandidateModels({ models: { list: listSpy } });
+    expect(afterDemote).toEqual(["gemini-3.5-flash-lite", "gemini-4-hydrogen"]);
+
+    expect(hasPromotedModel()).toBe(false);
+    promoteDiscoveredModel("gemini-3.5-flash-lite");
+    expect(hasPromotedModel()).toBe(true);
+    expect(isModelAvailable("gemini-3.5-flash-lite")).toBe(true);
+    markModelUnavailable("gemini-3.5-flash-lite");
+    expect(isModelAvailable("gemini-3.5-flash-lite")).toBe(false);
   });
 });
 

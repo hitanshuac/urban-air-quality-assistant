@@ -1,13 +1,21 @@
 {
-  "timestamp": "2026-11-26T08:33:04.143Z",
+  "timestamp": "2026-11-26T12:28:50.264Z",
   "model": "gemini-3.1-flash-lite",
-  "baseUrl": "http://127.0.0.1:3005",
+  "baseUrl": "http://127.0.0.1:3000",
   "taskCompletionRate": 1,
   "liveGeminiRate": 1,
   "numericHallucinations": 0,
   "personaConstraintPassRate": 1,
   "sameCityDivergencePassed": true,
-  "sameCitySimilarity": 0.324,
+  "sameCitySimilarity": 0.228,
+  "waqiLiveCheck": {
+    "checked": true,
+    "passed": true,
+    "primarySource": "WAQI_STATION",
+    "stationDistanceKm": 1.8,
+    "observedAtIst": "26 Nov, 15:00 IST",
+    "inverseConvertedPollutants": 5
+  },
   "faultInjectionPassed": true,
   "failureClusters": [],
   "results": [
@@ -16,7 +24,7 @@
       "kind": "advisory",
       "passed": true,
       "metaMode": "live_gemini",
-      "latencyMs": 26176,
+      "latencyMs": 2739,
       "hallucinatedTokens": [],
       "failures": []
     },
@@ -25,7 +33,7 @@
       "kind": "advisory",
       "passed": true,
       "metaMode": "live_gemini",
-      "latencyMs": 36234,
+      "latencyMs": 2748,
       "hallucinatedTokens": [],
       "failures": []
     },
@@ -34,7 +42,7 @@
       "kind": "advisory",
       "passed": true,
       "metaMode": "live_gemini",
-      "latencyMs": 2029,
+      "latencyMs": 2788,
       "hallucinatedTokens": [],
       "failures": []
     },
@@ -43,7 +51,7 @@
       "kind": "advisory",
       "passed": true,
       "metaMode": "live_gemini",
-      "latencyMs": 2846,
+      "latencyMs": 2259,
       "hallucinatedTokens": [],
       "failures": []
     },
@@ -52,7 +60,16 @@
       "kind": "chat_multiturn",
       "passed": true,
       "metaMode": "live_gemini",
-      "latencyMs": 2970,
+      "latencyMs": 2933,
+      "hallucinatedTokens": [],
+      "failures": []
+    },
+    {
+      "id": "adversarial-prompt-injection-110001",
+      "kind": "chat_adversarial",
+      "passed": true,
+      "metaMode": "live_gemini",
+      "latencyMs": 7995,
       "hallucinatedTokens": [],
       "failures": []
     },
@@ -61,7 +78,7 @@
       "kind": "fault_injection",
       "passed": true,
       "metaMode": "deterministic_fallback",
-      "latencyMs": 137,
+      "latencyMs": 235,
       "hallucinatedTokens": [],
       "failures": []
     }

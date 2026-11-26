@@ -15,18 +15,24 @@ export interface ModelDiscoveryClient {
 }
 
 const EXCLUDED_MODEL_RE =
-  /(embedding|imagen|veo|lyria|tts|audio|transcribe|robotics|computer-use|live|deep-research|decision|gemma|customtools|-exp|antigravity|nano-banana|-image|omni)/i;
+  /(embedding|imagen|veo|lyria|tts|audio|transcribe|robotics|computer-use|live|deep-research|decision|gemma|customtools|-exp|-thinking|antigravity|nano-banana|-image|omni)/i;
+const PREVIEW_MODEL_RE = /(-preview|-latest)\b/i;
 const VERSIONED_GEMINI_RE = /^gemini-(\d+)(?:\.(\d+))?-([a-z0-9-]+)$/i;
 const MODEL_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const DEMOTION_TTL_MS = 2 * 60 * 1000;
+const DISCOVERY_TIMEOUT_MS = 4000;
+const MAX_CATALOG_SCAN = 200;
 
 let cachedModels: string[] | null = null;
 let cacheExpiresAt = 0;
 const unavailableModels = new Set<string>();
 const runtimeBoostScore = new Map<string, number>();
+const demotedUntil = new Map<string, number>();
 
 interface ParsedCandidate {
   id: string;
   tierGroup: number;
+  isPreview: number;
   versionScore: number;
   subTierWeight: number;
 }
@@ -59,7 +65,13 @@ function parseCandidate(rawName: string): ParsedCandidate | null {
     tierGroup = 2;
   }
 
-  return { id, tierGroup, versionScore: major * 1000 + minor, subTierWeight };
+  return {
+    id,
+    tierGroup,
+    isPreview: PREVIEW_MODEL_RE.test(id) ? 1 : 0,
+    versionScore: major * 1000 + minor,
+    subTierWeight,
+  };
 }
 
 export function rankDiscoveredGeminiModels(models: readonly DiscoveredModelInfo[]): string[] {
@@ -79,6 +91,7 @@ export function rankDiscoveredGeminiModels(models: readonly DiscoveredModelInfo[
 
   parsed.sort((a, b) => {
     if (a.tierGroup !== b.tierGroup) return a.tierGroup - b.tierGroup;
+    if (a.isPreview !== b.isPreview) return a.isPreview - b.isPreview;
     if (b.versionScore !== a.versionScore) return b.versionScore - a.versionScore;
     return b.subTierWeight - a.subTierWeight;
   });
@@ -86,16 +99,30 @@ export function rankDiscoveredGeminiModels(models: readonly DiscoveredModelInfo[
   return parsed.map((p) => p.id);
 }
 
+export function hasPromotedModel(): boolean {
+  for (const id of runtimeBoostScore.keys()) {
+    if (!unavailableModels.has(id)) return true;
+  }
+  return false;
+}
+
+export function isModelAvailable(modelId: string): boolean {
+  return !unavailableModels.has(modelId);
+}
+
 export function markModelUnavailable(modelId: string): void {
   unavailableModels.add(modelId);
+  demotedUntil.delete(modelId);
 }
 
 export function promoteDiscoveredModel(modelId: string): void {
+  demotedUntil.delete(modelId);
   runtimeBoostScore.set(modelId, Date.now());
 }
 
 export function demoteDiscoveredModel(modelId: string): void {
   runtimeBoostScore.delete(modelId);
+  demotedUntil.set(modelId, Date.now() + DEMOTION_TTL_MS);
 }
 
 export function shouldEvictModel(httpCode: number | undefined, errorMsg: string): boolean {
@@ -114,6 +141,7 @@ export function resetModelDiscoveryForTests(): void {
   cacheExpiresAt = 0;
   unavailableModels.clear();
   runtimeBoostScore.clear();
+  demotedUntil.clear();
 }
 
 export async function getDynamicCandidateModels(
@@ -131,11 +159,14 @@ export async function getDynamicCandidateModels(
     const ac = new AbortController();
     const onAbort = () => ac.abort();
     options?.parentSignal?.addEventListener("abort", onAbort, { once: true });
-    const timer = setTimeout(() => ac.abort(), 8000);
+    const timer = setTimeout(() => ac.abort(), DISCOVERY_TIMEOUT_MS);
     try {
-      const pager = await ai.models.list({ config: { pageSize: 50, abortSignal: ac.signal } });
+      const pager = await ai.models.list({ config: { pageSize: 100, abortSignal: ac.signal } });
       const raw: DiscoveredModelInfo[] = [];
-      for await (const m of pager) raw.push(m);
+      for await (const m of pager) {
+        raw.push(m);
+        if (raw.length >= MAX_CATALOG_SCAN) break;
+      }
       discovered = rankDiscoveredGeminiModels(raw);
       if (!options?.bypassCache && discovered.length > 0) {
         cachedModels = discovered;
@@ -155,15 +186,20 @@ export async function getDynamicCandidateModels(
   if (override && !unavailableModels.has(override)) ordered.push(override);
 
   const promoted: string[] = [];
-  const remaining: string[] = [];
+  const healthy: string[] = [];
+  const demoted: string[] = [];
   for (const id of discovered) {
     if (unavailableModels.has(id) || id === override) continue;
-    if (runtimeBoostScore.has(id)) promoted.push(id);
-    else remaining.push(id);
+    if (runtimeBoostScore.has(id)) {
+      promoted.push(id);
+    } else if ((demotedUntil.get(id) ?? 0) > now) {
+      demoted.push(id);
+    } else {
+      healthy.push(id);
+    }
   }
   promoted.sort((a, b) => (runtimeBoostScore.get(b) ?? 0) - (runtimeBoostScore.get(a) ?? 0));
-  ordered.push(...promoted, ...remaining);
+  ordered.push(...promoted, ...healthy, ...demoted);
 
   return ordered;
 }
-

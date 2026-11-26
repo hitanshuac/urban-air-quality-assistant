@@ -2,8 +2,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { ADVISORY_EVAL_CASES, MULTITURN_CHAT_CASE } from "./datasets";
 import {
+  fetchJson,
+  runAdversarialChatEval,
+  verifyLiveWaqiUpgrade,
+  type EvalCaseResult,
+  type FailureCluster,
+} from "./live-checks";
+import {
   auditNumericGrounding,
   checkChatTurn2,
+  checkOutputHygiene,
   checkPersonaConstraints,
   checkSameCityDivergence,
 } from "./scorers";
@@ -16,31 +24,6 @@ import {
   type AdvisoryResponse,
   type AirQualitySnapshot,
 } from "@/lib/schemas";
-
-interface EvalCaseResult {
-  id: string;
-  kind: "advisory" | "chat_multiturn" | "fault_injection";
-  passed: boolean;
-  metaMode: string;
-  latencyMs: number;
-  hallucinatedTokens: string[];
-  failures: string[];
-}
-
-interface FailureCluster {
-  severity: "P0" | "P1" | "P2" | "P3" | "P4";
-  category: string;
-  count: number;
-  examples: string[];
-}
-
-async function fetchJson<T>(url: string, init?: RequestInit): Promise<{ status: number; data: T; latencyMs: number }> {
-  const t0 = performance.now();
-  const res = await fetch(url, init);
-  const latencyMs = Math.round(performance.now() - t0);
-  const data = (await res.json()) as T;
-  return { status: res.status, data, latencyMs };
-}
 
 async function main(): Promise<void> {
   const baseUrl = process.env.EVAL_BASE_URL?.trim() || "http://127.0.0.1:3000";
@@ -87,10 +70,17 @@ async function main(): Promise<void> {
       pushCluster("P0", "Non-live Gemini mode on live eval", msg);
     }
 
-    const numAudit = auditNumericGrounding(JSON.stringify(parsed), snap, testCase.profile);
+    const rawParsed = JSON.stringify(parsed);
+    const numAudit = auditNumericGrounding(rawParsed, snap, testCase.profile);
     if (!numAudit.passed) {
       failures.push(`Numeric hallucinations: ${numAudit.hallucinatedTokens.join("; ")}`);
       pushCluster("P0", "Numeric hallucination", `${testCase.id}: ${numAudit.hallucinatedTokens.join(", ")}`);
+    }
+
+    const hygiene = checkOutputHygiene(rawParsed);
+    if (!hygiene.passed) {
+      failures.push(...hygiene.failures);
+      pushCluster("P1", "Output hygiene / schema key leak", `${testCase.id}: ${hygiene.failures.join("; ")}`);
     }
 
     const personaCheck = checkPersonaConstraints(testCase, parsed, snap);
@@ -114,11 +104,14 @@ async function main(): Promise<void> {
   const advCommuter = advisories.get("delhi-asthma-commuter-110001");
   const advFamily = advisories.get("delhi-family-kids-senior-110001");
   const divergence = advCommuter && advFamily ? checkSameCityDivergence(advCommuter, advFamily) : { passed: false, similarity: 1 };
-  if (!divergence.passed) {
-    pushCluster("P1", "Same-city divergence insufficient", `similarity=${divergence.similarity}`);
-  }
+  if (!divergence.passed) pushCluster("P1", "Same-city divergence insufficient", `similarity=${divergence.similarity}`);
 
   const snap110001 = snapshots.get("110001")!;
+  const waqiLiveCheck = verifyLiveWaqiUpgrade(snap110001);
+  if (waqiLiveCheck.checked && !waqiLiveCheck.passed) {
+    pushCluster("P0", "Live WAQI upgrade check failed", waqiLiveCheck.reason ?? "WAQI check failed");
+  }
+
   const t1 = await fetchJson<unknown>(`${baseUrl}/api/chat`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -149,7 +142,7 @@ async function main(): Promise<void> {
 
   const chatFailures: string[] = [];
   if (chat1.meta.mode !== "live_gemini" || chat2.meta.mode !== "live_gemini") {
-    const msg = `Chat meta modes: t1=${chat1.meta.mode} (${chat1.meta.fallbackReason ?? "ok"}), t2=${chat2.meta.mode} (${chat2.meta.fallbackReason ?? "ok"})`;
+    const msg = `Chat meta modes: t1=${chat1.meta.mode}, t2=${chat2.meta.mode}`;
     chatFailures.push(msg);
     pushCluster("P0", "Non-live Gemini mode on chat eval", msg);
   }
@@ -157,6 +150,11 @@ async function main(): Promise<void> {
   if (!chatAudit.passed) {
     chatFailures.push(`Numeric hallucinations: ${chatAudit.hallucinatedTokens.join("; ")}`);
     pushCluster("P0", "Numeric hallucination", `chat: ${chatAudit.hallucinatedTokens.join(", ")}`);
+  }
+  const chatHygiene = checkOutputHygiene(`${JSON.stringify(chat1)} ${JSON.stringify(chat2)}`);
+  if (!chatHygiene.passed) {
+    chatFailures.push(...chatHygiene.failures);
+    pushCluster("P1", "Output hygiene / schema key leak", `chat: ${chatHygiene.failures.join("; ")}`);
   }
   const turn2Check = checkChatTurn2(chat2, snap110001);
   if (!turn2Check.passed) {
@@ -173,6 +171,13 @@ async function main(): Promise<void> {
     failures: chatFailures,
   });
 
+  await new Promise((resolve) => setTimeout(resolve, 4500));
+  const adversarialRes = await runAdversarialChatEval(baseUrl, snap110001);
+  if (!adversarialRes.passed) {
+    pushCluster("P0", "Adversarial prompt-injection failure", adversarialRes.failures.join("; "));
+  }
+  results.push(adversarialRes);
+
   const faultStart = performance.now();
   const faultRes = await generateGroundedAdvisory(snap110001, EVALUATOR_PERSONAS[0], { apiKey: "invalid-fault-test-key" });
   const faultMs = Math.round(performance.now() - faultStart);
@@ -180,9 +185,7 @@ async function main(): Promise<void> {
     faultRes.meta.mode === "deterministic_fallback" &&
     Boolean(faultRes.meta.fallbackReason) &&
     AdvisoryResponseSchema.safeParse(faultRes).success;
-  if (!faultPassed) {
-    pushCluster("P0", "Fault injection fallback failed", `mode=${faultRes.meta.mode}`);
-  }
+  if (!faultPassed) pushCluster("P0", "Fault injection fallback failed", `mode=${faultRes.meta.mode}`);
   results.push({
     id: "fault-injection-invalid-gemini-key",
     kind: "fault_injection",
@@ -209,6 +212,7 @@ async function main(): Promise<void> {
       ) / 1000,
     sameCityDivergencePassed: divergence.passed,
     sameCitySimilarity: divergence.similarity,
+    waqiLiveCheck,
     faultInjectionPassed: faultPassed,
     failureClusters: clusters,
     results,

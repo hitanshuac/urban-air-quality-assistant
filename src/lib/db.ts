@@ -1,40 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
+import {
+  initAirwatchSchema,
+  type ApiEventLogInput,
+  type ApiEventLogRow,
+  type EtlRunLogInput,
+  type EtlRunLogRow,
+  type PincodeRow,
+} from "@/lib/db-schema";
 import { AirQualitySnapshotSchema, type AirQualitySnapshot, type CityStationPoint, type PincodeLocation } from "@/lib/schemas";
 
-export interface EtlRunLogInput {
-  pincode: string;
-  startedAt: string;
-  durationMs: number;
-  cacheHit: boolean;
-  sourcesCalled: string[];
-  fallbackTriggered: boolean;
-  status: "OK" | "PARTIAL" | "ERROR";
-  errorDetail?: string | null;
-}
-
-export interface EtlRunLogRow {
-  run_id: number;
-  pincode: string;
-  started_at: string;
-  duration_ms: number;
-  cache_hit: number;
-  sources_called: string;
-  fallback_triggered: number;
-  status: string;
-  error_detail: string | null;
-}
-
-interface PincodeRow {
-  pincode: string;
-  locality: string;
-  district: string | null;
-  state: string;
-  lat: number;
-  lon: number;
-  resolved_source: PincodeLocation["resolvedSource"];
-}
+export type { ApiEventLogInput, ApiEventLogRow, EtlRunLogInput, EtlRunLogRow };
 
 export function resolveSqlitePath(explicitPath?: string): string {
   if (explicitPath) return explicitPath;
@@ -43,49 +20,6 @@ export function resolveSqlitePath(explicitPath?: string): string {
   return process.env.VERCEL || process.env.NODE_ENV === "production"
     ? "/tmp/airwatch.sqlite"
     : path.join(process.cwd(), "data", "airwatch.sqlite");
-}
-
-function initSchema(db: Database.Database): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS pincodes (
-      pincode TEXT PRIMARY KEY,
-      locality TEXT NOT NULL,
-      district TEXT,
-      state TEXT NOT NULL,
-      lat REAL NOT NULL,
-      lon REAL NOT NULL,
-      resolved_source TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS monitoring_stations (
-      station_uid TEXT PRIMARY KEY,
-      station_name TEXT NOT NULL,
-      lat REAL NOT NULL,
-      lon REAL NOT NULL,
-      last_seen_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS air_quality_snapshots (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      pincode TEXT NOT NULL,
-      fetched_at_iso TEXT NOT NULL,
-      primary_source TEXT NOT NULL,
-      snapshot_json TEXT NOT NULL,
-      FOREIGN KEY (pincode) REFERENCES pincodes(pincode)
-    );
-    CREATE INDEX IF NOT EXISTS idx_snapshots_pin_id
-      ON air_quality_snapshots(pincode, id DESC);
-    CREATE TABLE IF NOT EXISTS etl_run_logs (
-      run_id INTEGER PRIMARY KEY AUTOINCREMENT,
-      pincode TEXT NOT NULL,
-      started_at TEXT NOT NULL,
-      duration_ms INTEGER NOT NULL,
-      cache_hit INTEGER NOT NULL,
-      sources_called TEXT NOT NULL,
-      fallback_triggered INTEGER NOT NULL,
-      status TEXT NOT NULL,
-      error_detail TEXT
-    );
-  `);
 }
 
 export class AirwatchDb {
@@ -100,7 +34,7 @@ export class AirwatchDb {
       this.raw.pragma("journal_mode = WAL");
     }
     this.raw.pragma("foreign_keys = ON");
-    initSchema(this.raw);
+    initAirwatchSchema(this.raw);
   }
 
   getCachedPincode(pincode: string): PincodeLocation | null {
@@ -197,6 +131,31 @@ export class AirwatchDb {
       .all(pincode, limit) as EtlRunLogRow[];
   }
 
+  insertApiEventLog(entry: ApiEventLogInput): void {
+    this.raw
+      .prepare(
+        `INSERT INTO api_event_logs (created_at_iso, route, http_status, duration_ms, pincode, ai_mode, model, fallback_reason, error_code)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        entry.createdAtIso,
+        entry.route,
+        entry.httpStatus,
+        Math.max(0, Math.round(entry.durationMs)),
+        entry.pincode ?? null,
+        entry.aiMode ?? null,
+        entry.model ?? null,
+        entry.fallbackReason ?? null,
+        entry.errorCode ?? null,
+      );
+  }
+
+  getRecentApiEventLogs(limit = 50): ApiEventLogRow[] {
+    return this.raw
+      .prepare("SELECT * FROM api_event_logs ORDER BY id DESC LIMIT ?")
+      .all(Math.max(1, Math.min(200, limit))) as ApiEventLogRow[];
+  }
+
   close(): void {
     this.raw.close();
   }
@@ -211,4 +170,9 @@ export function getDb(explicitPath?: string): AirwatchDb {
   const instance = new AirwatchDb(target);
   cachedSingleton = { path: target, instance };
   return instance;
+}
+
+export function resetDbForTests(): void {
+  cachedSingleton?.instance.close();
+  cachedSingleton = null;
 }

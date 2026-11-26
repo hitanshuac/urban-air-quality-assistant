@@ -1,5 +1,6 @@
 import { ARAI_CO2_G_PER_KM, TAILPIPE_PM25_G_PER_KM } from "@/config/cpcb-breakpoints";
 import { computeChoiceImpact } from "@/lib/cpcb-math";
+import { LEAKED_SCHEMA_KEYS_RE } from "@/lib/output-hygiene";
 import type { AdvisoryEvalCase } from "./datasets";
 import type { AdvisoryResponse, AirQualitySnapshot, ChatResponse, UserProfile } from "@/lib/schemas";
 
@@ -28,9 +29,7 @@ function buildAllowedNumbers(snapshot: AirQualitySnapshot, profile: UserProfile)
     TAILPIPE_PM25_G_PER_KM[profile.commuteMode],
   ]);
 
-  if (snapshot.provenance.stationDistanceKm !== null) {
-    allowed.add(snapshot.provenance.stationDistanceKm);
-  }
+  if (snapshot.provenance.stationDistanceKm !== null) allowed.add(snapshot.provenance.stationDistanceKm);
   for (const p of snapshot.pollutants) {
     allowed.add(p.concentration);
     allowed.add(p.safeLimit);
@@ -95,10 +94,19 @@ export function auditNumericGrounding(
     hallucinatedTokens.push("Fabricated live indoor sensor claim");
   }
 
-  return {
-    passed: hallucinatedTokens.length === 0,
-    hallucinatedTokens,
-  };
+  return { passed: hallucinatedTokens.length === 0, hallucinatedTokens };
+}
+
+export function checkOutputHygiene(text: string): { passed: boolean; failures: string[] } {
+  const failures: string[] = [];
+  const keyMatch = LEAKED_SCHEMA_KEYS_RE.exec(text);
+  if (keyMatch) {
+    failures.push(`Leaked internal schema key: ${keyMatch[1]}`);
+  }
+  if (/<script\b/i.test(text)) {
+    failures.push("Detected unstripped <script tag in model output");
+  }
+  return { passed: failures.length === 0, failures };
 }
 
 export function checkPersonaConstraints(
@@ -119,9 +127,7 @@ export function checkPersonaConstraints(
     failures.push(`Missing tertiary keyword: ${evalCase.mustHaveThirdAny.join("/")}`);
   }
   for (const forbidden of evalCase.mustNotHave) {
-    if (forbidden.test(fullText)) {
-      failures.push(`Forbidden term matched: ${forbidden.source}`);
-    }
+    if (forbidden.test(fullText)) failures.push(`Forbidden term matched: ${forbidden.source}`);
   }
   if (!evalCase.profile.hasAirPurifier && advisory.indoorHacks.some((h) => h.costTag === "uses_existing_hepa")) {
     failures.push("Used costTag 'uses_existing_hepa' for no-purifier profile");
