@@ -13,6 +13,11 @@ import { AirQualitySnapshotSchema, type AirQualitySnapshot, type CityStationPoin
 
 export type { ApiEventLogInput, ApiEventLogRow, EtlRunLogInput, EtlRunLogRow };
 
+const DEFAULT_SNAPSHOT_TTL_MINUTES = 15;
+const MAX_API_LOG_LIMIT = 200;
+const MS_PER_MINUTE = 60_000;
+
+/** Resolves the SQLite database path (`/tmp/airwatch.sqlite` in serverless production). */
 export function resolveSqlitePath(explicitPath?: string): string {
   if (explicitPath) return explicitPath;
   const configured = process.env.SQLITE_DB_PATH?.trim();
@@ -22,6 +27,7 @@ export function resolveSqlitePath(explicitPath?: string): string {
     : path.join(process.cwd(), "data", "airwatch.sqlite");
 }
 
+/** Parameterized SQLite store for strictly public PIN, station, and telemetry data (zero PII). */
 export class AirwatchDb {
   readonly raw: Database.Database;
 
@@ -86,13 +92,13 @@ export class AirwatchDb {
     tx(stations);
   }
 
-  getFreshSnapshot(pincode: string, maxAgeMinutes = 15, nowMs = Date.now()): AirQualitySnapshot | null {
+  getFreshSnapshot(pincode: string, maxAgeMinutes = DEFAULT_SNAPSHOT_TTL_MINUTES, nowMs = Date.now()): AirQualitySnapshot | null {
     const row = this.raw
       .prepare("SELECT fetched_at_iso, snapshot_json FROM air_quality_snapshots WHERE pincode = ? ORDER BY id DESC LIMIT 1")
       .get(pincode) as { fetched_at_iso: string; snapshot_json: string } | undefined;
     if (!row) return null;
     const ageMs = nowMs - Date.parse(row.fetched_at_iso);
-    if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > maxAgeMinutes * 60_000) return null;
+    if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > maxAgeMinutes * MS_PER_MINUTE) return null;
     try {
       const parsed = AirQualitySnapshotSchema.safeParse(JSON.parse(row.snapshot_json));
       return parsed.success ? parsed.data : null;
@@ -153,7 +159,7 @@ export class AirwatchDb {
   getRecentApiEventLogs(limit = 50): ApiEventLogRow[] {
     return this.raw
       .prepare("SELECT * FROM api_event_logs ORDER BY id DESC LIMIT ?")
-      .all(Math.max(1, Math.min(200, limit))) as ApiEventLogRow[];
+      .all(Math.max(1, Math.min(MAX_API_LOG_LIMIT, limit))) as ApiEventLogRow[];
   }
 
   close(): void {
@@ -163,6 +169,7 @@ export class AirwatchDb {
 
 let cachedSingleton: { path: string; instance: AirwatchDb } | null = null;
 
+/** Returns the cached process-wide {@link AirwatchDb} singleton for the resolved path. */
 export function getDb(explicitPath?: string): AirwatchDb {
   const target = resolveSqlitePath(explicitPath);
   if (cachedSingleton && cachedSingleton.path === target) return cachedSingleton.instance;
@@ -172,6 +179,7 @@ export function getDb(explicitPath?: string): AirwatchDb {
   return instance;
 }
 
+/** Closes and clears the cached SQLite singleton (for unit tests only). */
 export function resetDbForTests(): void {
   cachedSingleton?.instance.close();
   cachedSingleton = null;

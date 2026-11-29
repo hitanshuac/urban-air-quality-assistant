@@ -66,6 +66,16 @@ test.describe("Urban Air Quality Assistant — Live E2E & WCAG 2.1 AA", () => {
     const afterAsthma = await asthmaSwitch.getAttribute("aria-checked");
     expect(afterAsthma).not.toBe(beforeAsthma);
 
+    // Test WAI-ARIA Tabs keyboard navigation (ArrowRight -> End -> Home)
+    const routineTab = page.getByRole("tab", { name: "Routine Planner" });
+    await routineTab.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("tab", { name: "Indoor Hacks" })).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("End");
+    await expect(page.getByRole("tab", { name: "Grounded Chat" })).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Home");
+    await expect(routineTab).toHaveAttribute("aria-selected", "true");
+
     // Test Impact Simulator toggles
     await page.getByRole("tab", { name: "Swaps & Simulator" }).click();
     const dropLocator = page.locator("text=/^-\\d+(\\.\\d+)?%$/").first();

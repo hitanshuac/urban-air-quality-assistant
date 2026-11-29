@@ -12,12 +12,14 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+/** Next.js App Router metadata for AirWatch India. */
 export const metadata: Metadata = {
   title: "AirWatch India — Live Urban Air Quality & Personal Impact Assistant",
   description:
     "All-India live CPCB NAQI telemetry, 24h smog ventilation windows, household exposure routines, and grounded AI guidance by 6-digit PIN code.",
 };
 
+/** Root layout configuring fonts, solid `#F8FAFC` canvas, and keyboard skip link. */
 export default function RootLayout({
   children,
 }: Readonly<{

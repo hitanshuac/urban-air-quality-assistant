@@ -4,8 +4,14 @@ import { generateGroundedChat, scrubPii } from "@/lib/gemini-client";
 import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
 import { ChatRequestSchema } from "@/lib/schemas";
 
+const MAX_VALIDATION_ISSUES = 3;
+
 export const maxDuration = 60;
 
+/**
+ * `POST /api/chat`
+ * Answers English, Hinglish, and Hindi follow-ups strictly grounded in the active snapshot.
+ */
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const t0 = Date.now();
   const rate = checkRateLimit("/api/chat", extractClientIp(request));
@@ -44,7 +50,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       errorCode: "INVALID_PAYLOAD",
     });
     return NextResponse.json(
-      { error: "Invalid chat request payload.", details: parsed.error.issues.slice(0, 3) },
+      { error: "Invalid chat request payload.", details: parsed.error.issues.slice(0, MAX_VALIDATION_ISSUES) },
       { status: 400 },
     );
   }

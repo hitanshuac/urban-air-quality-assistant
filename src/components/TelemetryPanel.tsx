@@ -1,8 +1,8 @@
 "use client";
 
 import { AlertTriangle, Cigarette, Clock, Droplets, Thermometer, Wind } from "lucide-react";
+import PollutantBreakdownCard from "@/components/PollutantBreakdownCard";
 import { CPCB_CATEGORY_STYLES, CPCB_POLLUTANT_CONFIG } from "@/config/cpcb-breakpoints";
-import { getCpcbCategory } from "@/lib/cpcb-math";
 import type { AirQualitySnapshot, CpcbCategory } from "@/lib/schemas";
 
 interface TelemetryPanelProps {
@@ -16,10 +16,14 @@ function getStyleForCategory(category: CpcbCategory) {
   return CPCB_CATEGORY_STYLES.find((c) => c.key === category) ?? CPCB_CATEGORY_STYLES[2];
 }
 
+/**
+ * Primary measured telemetry panel displaying Indian CPCB NAQI, dominant pollutant,
+ * Berkeley Earth cigarette equivalence, inversion risk, 2h ventilation window, and bullet bars.
+ */
 export default function TelemetryPanel({ snapshot, loading, error, onRetry }: TelemetryPanelProps) {
   if (loading && !snapshot) {
     return (
-      <section aria-busy="true" aria-label="Loading live telemetry" className="space-y-4">
+      <section aria-busy="true" aria-live="polite" aria-label="Loading live telemetry" className="space-y-4">
         <div className="h-64 animate-pulse rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-5" />
         <div className="h-56 animate-pulse rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-5" />
       </section>
@@ -28,7 +32,7 @@ export default function TelemetryPanel({ snapshot, loading, error, onRetry }: Te
 
   if (error && !snapshot) {
     return (
-      <section className="rounded-2xl border border-[#FECACA] bg-[#FFFFFF] p-6 text-center">
+      <section role="alert" className="rounded-2xl border border-[#FECACA] bg-[#FFFFFF] p-6 text-center">
         <p className="text-sm font-bold text-[#991B1B]">Unable to load live air quality telemetry</p>
         <p className="mt-1 text-xs text-[#475569]">{error}</p>
         <button
@@ -55,7 +59,7 @@ export default function TelemetryPanel({ snapshot, loading, error, onRetry }: Te
         : "border-[#86EFAC] bg-[#DCFCE7] text-[#14532D]";
 
   return (
-    <section className="space-y-4" aria-label="Measured air quality telemetry">
+    <section className="space-y-4" aria-live="polite" aria-label="Measured air quality telemetry">
       <div className="rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -148,50 +152,7 @@ export default function TelemetryPanel({ snapshot, loading, error, onRetry }: Te
         </div>
       </div>
 
-      <div className="rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-5">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-[#0F172A]">6-Pollutant Breakdown vs CPCB Safe Limits</h2>
-          <span className="text-[11px] font-medium text-[#475569]">Tick = CPCB safe limit</span>
-        </div>
-        <div className="space-y-3">
-          {snapshot.pollutants.map((p) => {
-            const pStyle = getStyleForCategory(getCpcbCategory(p.subIndex));
-            const maxScale = Math.max(p.safeLimit * 2.5, p.concentration * 1.15);
-            const fillPct = Math.min(100, Math.round((p.concentration / maxScale) * 100));
-            const limitPct = Math.min(96, Math.round((p.safeLimit / maxScale) * 100));
-            const unitLabel = p.unit === "ug/m3" ? "µg/m³" : "mg/m³";
-            return (
-              <div key={p.key} className="space-y-1">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-[#0F172A]">
-                    {p.label}
-                    {p.exceedsLimit && (
-                      <span className="ml-1.5 rounded border border-[#FCA5A5] bg-[#FEE2E2] px-1.5 py-0.5 text-[10px] font-bold text-[#7F1D1D]">
-                        Above Limit
-                      </span>
-                    )}
-                  </span>
-                  <span className="font-semibold text-[#334155] tabular-nums">
-                    {p.concentration} {unitLabel} · AQI {p.subIndex}
-                  </span>
-                </div>
-                <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-[#F1F5F9]">
-                  <div
-                    className="h-full rounded-full transition-all"
-                    style={{ width: `${fillPct}%`, backgroundColor: pStyle.accentHex }}
-                  />
-                  <div
-                    className="absolute top-0 bottom-0 w-0.5 bg-[#0F172A]"
-                    style={{ left: `${limitPct}%` }}
-                    title={`CPCB Safe Limit: ${p.safeLimit} ${unitLabel}`}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <PollutantBreakdownCard pollutants={snapshot.pollutants} />
     </section>
   );
 }
-

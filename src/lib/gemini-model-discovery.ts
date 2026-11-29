@@ -1,11 +1,12 @@
+import {
+  rankDiscoveredGeminiModels,
+  type DiscoveredModelInfo,
+} from "@/lib/gemini-model-ranking";
 import { logger } from "@/lib/logger";
 
-export interface DiscoveredModelInfo {
-  name?: string;
-  supportedActions?: string[];
-  displayName?: string;
-}
+export { rankDiscoveredGeminiModels, type DiscoveredModelInfo };
 
+/** Minimal client contract required to list available Gemini models at runtime. */
 export interface ModelDiscoveryClient {
   models: {
     list?: (params?: {
@@ -14,14 +15,11 @@ export interface ModelDiscoveryClient {
   };
 }
 
-const EXCLUDED_MODEL_RE =
-  /(embedding|imagen|veo|lyria|tts|audio|transcribe|robotics|computer-use|live|deep-research|decision|gemma|customtools|-exp|-thinking|antigravity|nano-banana|-image|omni)/i;
-const PREVIEW_MODEL_RE = /(-preview|-latest)\b/i;
-const VERSIONED_GEMINI_RE = /^gemini-(\d+)(?:\.(\d+))?-([a-z0-9-]+)$/i;
 const MODEL_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const DEMOTION_TTL_MS = 2 * 60 * 1000;
 const DISCOVERY_TIMEOUT_MS = 4000;
 const MAX_CATALOG_SCAN = 200;
+const CATALOG_PAGE_SIZE = 100;
 
 let cachedModels: string[] | null = null;
 let cacheExpiresAt = 0;
@@ -29,76 +27,7 @@ const unavailableModels = new Set<string>();
 const runtimeBoostScore = new Map<string, number>();
 const demotedUntil = new Map<string, number>();
 
-interface ParsedCandidate {
-  id: string;
-  tierGroup: number;
-  isPreview: number;
-  versionScore: number;
-  subTierWeight: number;
-}
-
-function parseCandidate(rawName: string): ParsedCandidate | null {
-  const id = rawName.replace(/^models\//, "").trim();
-  if (!id || EXCLUDED_MODEL_RE.test(id)) return null;
-  const match = VERSIONED_GEMINI_RE.exec(id);
-  if (!match) return null;
-
-  const major = Number(match[1]);
-  const minor = match[2] ? Number(match[2]) : 0;
-  const variant = match[3].toLowerCase();
-
-  let tierGroup = 2;
-  let subTierWeight = 0;
-  if (variant.includes("flash-lite")) {
-    tierGroup = 1;
-    subTierWeight = 4;
-  } else if (variant.includes("hydrogen")) {
-    tierGroup = 1;
-    subTierWeight = 3;
-  } else if (variant.includes("flash")) {
-    tierGroup = 1;
-    subTierWeight = 2;
-  } else if (variant.includes("argon")) {
-    tierGroup = 1;
-    subTierWeight = 1;
-  } else if (variant.includes("pro") || variant.includes("neon") || variant.includes("carbon")) {
-    tierGroup = 2;
-  }
-
-  return {
-    id,
-    tierGroup,
-    isPreview: PREVIEW_MODEL_RE.test(id) ? 1 : 0,
-    versionScore: major * 1000 + minor,
-    subTierWeight,
-  };
-}
-
-export function rankDiscoveredGeminiModels(models: readonly DiscoveredModelInfo[]): string[] {
-  const parsed: ParsedCandidate[] = [];
-  const seen = new Set<string>();
-
-  for (const model of models) {
-    if (!model.name) continue;
-    if (Array.isArray(model.supportedActions) && !model.supportedActions.includes("generateContent")) {
-      continue;
-    }
-    const candidate = parseCandidate(model.name);
-    if (!candidate || seen.has(candidate.id)) continue;
-    seen.add(candidate.id);
-    parsed.push(candidate);
-  }
-
-  parsed.sort((a, b) => {
-    if (a.tierGroup !== b.tierGroup) return a.tierGroup - b.tierGroup;
-    if (a.isPreview !== b.isPreview) return a.isPreview - b.isPreview;
-    if (b.versionScore !== a.versionScore) return b.versionScore - a.versionScore;
-    return b.subTierWeight - a.subTierWeight;
-  });
-
-  return parsed.map((p) => p.id);
-}
-
+/** Returns true if any discovered model has succeeded and remains available. */
 export function hasPromotedModel(): boolean {
   for (const id of runtimeBoostScore.keys()) {
     if (!unavailableModels.has(id)) return true;
@@ -106,25 +35,30 @@ export function hasPromotedModel(): boolean {
   return false;
 }
 
+/** Returns true when `modelId` has not been permanently evicted for this process. */
 export function isModelAvailable(modelId: string): boolean {
   return !unavailableModels.has(modelId);
 }
 
+/** Evicts `modelId` from future discovery candidate lists (e.g., on 404 or zero daily quota). */
 export function markModelUnavailable(modelId: string): void {
   unavailableModels.add(modelId);
   demotedUntil.delete(modelId);
 }
 
+/** Records a successful response from `modelId` so subsequent requests prioritize it. */
 export function promoteDiscoveredModel(modelId: string): void {
   demotedUntil.delete(modelId);
   runtimeBoostScore.set(modelId, Date.now());
 }
 
+/** Temporarily demotes `modelId` for 2 minutes after a transient 429/503/timeout. */
 export function demoteDiscoveredModel(modelId: string): void {
   runtimeBoostScore.delete(modelId);
   demotedUntil.set(modelId, Date.now() + DEMOTION_TTL_MS);
 }
 
+/** Determines whether an upstream HTTP error justifies permanent model eviction. */
 export function shouldEvictModel(httpCode: number | undefined, errorMsg: string): boolean {
   if (httpCode === 404) return true;
   if (httpCode === 429) {
@@ -136,6 +70,7 @@ export function shouldEvictModel(httpCode: number | undefined, errorMsg: string)
   return false;
 }
 
+/** Clears cached model lists and runtime health state (for unit tests only). */
 export function resetModelDiscoveryForTests(): void {
   cachedModels = null;
   cacheExpiresAt = 0;
@@ -144,6 +79,10 @@ export function resetModelDiscoveryForTests(): void {
   demotedUntil.clear();
 }
 
+/**
+ * Discovers, caches (6h TTL), and orders runtime Gemini candidate models using
+ * `ai.models.list()`, honoring optional `GEMINI_MODEL` overrides and runtime health.
+ */
 export async function getDynamicCandidateModels(
   ai: ModelDiscoveryClient,
   optionalOverrideModel?: string,
@@ -161,7 +100,7 @@ export async function getDynamicCandidateModels(
     options?.parentSignal?.addEventListener("abort", onAbort, { once: true });
     const timer = setTimeout(() => ac.abort(), DISCOVERY_TIMEOUT_MS);
     try {
-      const pager = await ai.models.list({ config: { pageSize: 100, abortSignal: ac.signal } });
+      const pager = await ai.models.list({ config: { pageSize: CATALOG_PAGE_SIZE, abortSignal: ac.signal } });
       const raw: DiscoveredModelInfo[] = [];
       for await (const m of pager) {
         raw.push(m);

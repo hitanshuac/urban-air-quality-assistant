@@ -8,15 +8,20 @@ import {
   type UserProfile,
 } from "@/lib/schemas";
 
+const PM25_CRITICAL_THRESHOLD = 250;
+const PM25_HIGH_THRESHOLD = 150;
+const PM25_MODERATE_THRESHOLD = 60;
+
 type RiskLevel = "low" | "moderate" | "high" | "critical";
 
 function riskFromPm25(pm25: number): RiskLevel {
-  if (pm25 >= 250) return "critical";
-  if (pm25 >= 150) return "high";
-  if (pm25 >= 60) return "moderate";
+  if (pm25 >= PM25_CRITICAL_THRESHOLD) return "critical";
+  if (pm25 >= PM25_HIGH_THRESHOLD) return "high";
+  if (pm25 >= PM25_MODERATE_THRESHOLD) return "moderate";
   return "low";
 }
 
+/** Detects whether a user question is written in English, Hinglish, or Devanagari Hindi. */
 export function detectQueryLanguage(message: string): "en" | "hinglish" | "hi" {
   if (/[\u0900-\u097F]/.test(message)) return "hi";
   if (/\b(kya|hai|kab|bahar|khidki|ghar|bacho|aaj|subah|shaam|kaise|karu|hawa|kitna|kyu|kaun|mask|chalega|chalu)\b/i.test(message)) {
@@ -25,6 +30,10 @@ export function detectQueryLanguage(message: string): "en" | "hinglish" | "hi" {
   return "en";
 }
 
+/**
+ * Generates a persona-aware deterministic advisory tagged honestly as `deterministic_fallback`
+ * whenever Gemini is unavailable, rate-limited, or violates household constraints.
+ */
 export function buildDeterministicAdvisory(
   snapshot: AirQualitySnapshot,
   profile: UserProfile,
@@ -126,6 +135,7 @@ export function buildDeterministicAdvisory(
   });
 }
 
+/** Builds a snapshot-grounded English or Hinglish deterministic chat reply on Gemini fallback. */
 export function buildDeterministicChatReply(
   snapshot: AirQualitySnapshot,
   profile: UserProfile,

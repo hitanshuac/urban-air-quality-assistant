@@ -21,6 +21,7 @@ const PERIOD_META = {
   evening: { label: "Evening", Icon: Sunset },
 } as const;
 
+/** Morning, Afternoon, and Evening exposure cards personalized to household setup. */
 export default function RoutineTab({ advisory, loading }: RoutineTabProps) {
   if (loading && !advisory) {
     return (

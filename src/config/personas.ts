@@ -49,10 +49,11 @@ const RAW_PERSONAS: UserProfile[] = [
   },
 ];
 
+/** Pre-validated 1-click evaluator personas proving same-city (110001) and pan-India personalization. */
 export const EVALUATOR_PERSONAS: readonly UserProfile[] =
   z.array(UserProfileSchema).parse(RAW_PERSONAS);
 
+/** Returns the default evaluator persona loaded on initial dashboard mount. */
 export function getDefaultPersona(): UserProfile {
   return EVALUATOR_PERSONAS[0];
 }
-

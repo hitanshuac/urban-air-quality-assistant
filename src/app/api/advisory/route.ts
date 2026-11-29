@@ -4,8 +4,14 @@ import { generateGroundedAdvisory } from "@/lib/gemini-client";
 import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
 import { AdvisoryRequestSchema } from "@/lib/schemas";
 
+const MAX_VALIDATION_ISSUES = 3;
+
 export const maxDuration = 60;
 
+/**
+ * `POST /api/advisory`
+ * Generates schema-enforced, household-personalized routine and indoor mitigation guidance.
+ */
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const t0 = Date.now();
   const rate = checkRateLimit("/api/advisory", extractClientIp(request));
@@ -44,7 +50,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       errorCode: "INVALID_PAYLOAD",
     });
     return NextResponse.json(
-      { error: "Invalid advisory request payload.", details: parsed.error.issues.slice(0, 3) },
+      { error: "Invalid advisory request payload.", details: parsed.error.issues.slice(0, MAX_VALIDATION_ISSUES) },
       { status: 400 },
     );
   }

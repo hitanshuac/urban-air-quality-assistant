@@ -4,6 +4,7 @@ type LogMetaValue = string | number | boolean | null | undefined | readonly stri
 const SENSITIVE_KEY_PATTERN = /(token|key|secret|authorization)/i;
 const GOOGLE_KEY_PATTERN = /AIza[0-9A-Za-z_-]{20,}/g;
 
+/** Masks query tokens, API keys, and Google AI credentials inside URLs before logging. */
 export function redactUrl(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
@@ -58,6 +59,7 @@ function emit(level: LogLevel, event: string, meta?: Record<string, LogMetaValue
   }
 }
 
+/** Structured JSON server logger that redacts secret keys, tokens, and URLs. */
 export const logger = {
   info: (event: string, meta?: Record<string, LogMetaValue>) => emit("info", event, meta),
   warn: (event: string, meta?: Record<string, LogMetaValue>) => emit("warn", event, meta),

@@ -1,12 +1,9 @@
+import { US_EPA_INVERSE_CONFIG, type BreakpointSegment, type UsEpaInverseTable } from "@/config/us-epa-breakpoints";
 import type { CpcbCategory, PollutantKey, UserProfile } from "@/lib/schemas";
 
-export interface BreakpointSegment {
-  readonly bLo: number;
-  readonly bHi: number;
-  readonly iLo: number;
-  readonly iHi: number;
-}
+export { US_EPA_INVERSE_CONFIG, type BreakpointSegment, type UsEpaInverseTable };
 
+/** Display metadata, safe limit, and official CPCB NAQI breakpoint table for one pollutant. */
 export interface PollutantMeta {
   readonly label: string;
   readonly unit: "ug/m3" | "mg/m3";
@@ -14,6 +11,7 @@ export interface PollutantMeta {
   readonly cpcbSegments: readonly BreakpointSegment[];
 }
 
+/** Official Indian CPCB National Air Quality Index (NAQI) 24-hour / 8-hour breakpoints. */
 export const CPCB_POLLUTANT_CONFIG: Record<PollutantKey, PollutantMeta> = {
   pm25: {
     label: "PM2.5",
@@ -95,86 +93,7 @@ export const CPCB_POLLUTANT_CONFIG: Record<PollutantKey, PollutantMeta> = {
   },
 };
 
-export interface UsEpaInverseTable {
-  readonly ugm3PerEpaUnit: number;
-  readonly segments: readonly BreakpointSegment[];
-}
-
-export const US_EPA_INVERSE_CONFIG: Record<PollutantKey, UsEpaInverseTable> = {
-  pm25: {
-    ugm3PerEpaUnit: 1,
-    segments: [
-      { iLo: 0, iHi: 50, bLo: 0, bHi: 12.0 },
-      { iLo: 50, iHi: 100, bLo: 12.0, bHi: 35.4 },
-      { iLo: 100, iHi: 150, bLo: 35.4, bHi: 55.4 },
-      { iLo: 150, iHi: 200, bLo: 55.4, bHi: 150.4 },
-      { iLo: 200, iHi: 300, bLo: 150.4, bHi: 250.4 },
-      { iLo: 300, iHi: 400, bLo: 250.4, bHi: 350.4 },
-      { iLo: 400, iHi: 500, bLo: 350.4, bHi: 500.4 },
-    ],
-  },
-  pm10: {
-    ugm3PerEpaUnit: 1,
-    segments: [
-      { iLo: 0, iHi: 50, bLo: 0, bHi: 54 },
-      { iLo: 50, iHi: 100, bLo: 54, bHi: 154 },
-      { iLo: 100, iHi: 150, bLo: 154, bHi: 254 },
-      { iLo: 150, iHi: 200, bLo: 254, bHi: 354 },
-      { iLo: 200, iHi: 300, bLo: 354, bHi: 424 },
-      { iLo: 300, iHi: 400, bLo: 424, bHi: 504 },
-      { iLo: 400, iHi: 500, bLo: 504, bHi: 604 },
-    ],
-  },
-  no2: {
-    ugm3PerEpaUnit: 1.88, // ppb -> ug/m3 at 25C, 1 atm
-    segments: [
-      { iLo: 0, iHi: 50, bLo: 0, bHi: 53 },
-      { iLo: 50, iHi: 100, bLo: 53, bHi: 100 },
-      { iLo: 100, iHi: 150, bLo: 100, bHi: 360 },
-      { iLo: 150, iHi: 200, bLo: 360, bHi: 649 },
-      { iLo: 200, iHi: 300, bLo: 649, bHi: 1249 },
-      { iLo: 300, iHi: 400, bLo: 1249, bHi: 1649 },
-      { iLo: 400, iHi: 500, bLo: 1649, bHi: 2049 },
-    ],
-  },
-  so2: {
-    ugm3PerEpaUnit: 2.62, // ppb -> ug/m3 at 25C, 1 atm
-    segments: [
-      { iLo: 0, iHi: 50, bLo: 0, bHi: 35 },
-      { iLo: 50, iHi: 100, bLo: 35, bHi: 75 },
-      { iLo: 100, iHi: 150, bLo: 75, bHi: 185 },
-      { iLo: 150, iHi: 200, bLo: 185, bHi: 304 },
-      { iLo: 200, iHi: 300, bLo: 304, bHi: 604 },
-      { iLo: 300, iHi: 400, bLo: 604, bHi: 804 },
-      { iLo: 400, iHi: 500, bLo: 804, bHi: 1004 },
-    ],
-  },
-  o3: {
-    ugm3PerEpaUnit: 1960, // ppm -> ug/m3 at 25C, 1 atm
-    segments: [
-      { iLo: 0, iHi: 50, bLo: 0, bHi: 0.054 },
-      { iLo: 50, iHi: 100, bLo: 0.054, bHi: 0.07 },
-      { iLo: 100, iHi: 150, bLo: 0.07, bHi: 0.085 },
-      { iLo: 150, iHi: 200, bLo: 0.085, bHi: 0.105 },
-      { iLo: 200, iHi: 300, bLo: 0.105, bHi: 0.2 },
-      { iLo: 300, iHi: 400, bLo: 0.404, bHi: 0.504 },
-      { iLo: 400, iHi: 500, bLo: 0.504, bHi: 0.604 },
-    ],
-  },
-  co: {
-    ugm3PerEpaUnit: 1145, // ppm -> ug/m3 at 25C, 1 atm
-    segments: [
-      { iLo: 0, iHi: 50, bLo: 0, bHi: 4.4 },
-      { iLo: 50, iHi: 100, bLo: 4.4, bHi: 9.4 },
-      { iLo: 100, iHi: 150, bLo: 9.4, bHi: 12.4 },
-      { iLo: 150, iHi: 200, bLo: 12.4, bHi: 15.4 },
-      { iLo: 200, iHi: 300, bLo: 15.4, bHi: 30.4 },
-      { iLo: 300, iHi: 400, bLo: 30.4, bHi: 40.4 },
-      { iLo: 400, iHi: 500, bLo: 40.4, bHi: 50.4 },
-    ],
-  },
-};
-
+/** High-contrast (>=4.5:1 WCAG AA) solid-surface styling tokens per CPCB severity band. */
 export interface CpcbCategoryStyleMeta {
   readonly key: CpcbCategory;
   readonly min: number;
@@ -185,6 +104,7 @@ export interface CpcbCategoryStyleMeta {
   readonly accentHex: string;
 }
 
+/** Ordered CPCB severity bands from Good (0-50) to Severe (401-500). */
 export const CPCB_CATEGORY_STYLES: readonly CpcbCategoryStyleMeta[] = [
   { key: "Good", min: 0, max: 50, textHex: "#14532D", bgHex: "#DCFCE7", borderHex: "#86EFAC", accentHex: "#15803D" },
   { key: "Satisfactory", min: 51, max: 100, textHex: "#365314", bgHex: "#ECFCCB", borderHex: "#BEF264", accentHex: "#4D7C0F" },
@@ -194,6 +114,7 @@ export const CPCB_CATEGORY_STYLES: readonly CpcbCategoryStyleMeta[] = [
   { key: "Severe", min: 401, max: 500, textHex: "#450A0A", bgHex: "#FECACA", borderHex: "#F87171", accentHex: "#7F1D1D" },
 ];
 
+/** ARAI/IPCC Indian urban commuter CO2 emission factors (grams CO2 per passenger-km). */
 export const ARAI_CO2_G_PER_KM: Record<UserProfile["commuteMode"], number> = {
   solo_car: 170,
   two_wheeler: 45,
@@ -201,6 +122,7 @@ export const ARAI_CO2_G_PER_KM: Record<UserProfile["commuteMode"], number> = {
   walk_cycle_wfh: 0,
 };
 
+/** Indian urban tailpipe exhaust PM2.5 emission factors (grams PM2.5 per passenger-km). */
 export const TAILPIPE_PM25_G_PER_KM: Record<UserProfile["commuteMode"], number> = {
   solo_car: 0.04,
   two_wheeler: 0.025,
@@ -208,6 +130,7 @@ export const TAILPIPE_PM25_G_PER_KM: Record<UserProfile["commuteMode"], number> 
   walk_cycle_wfh: 0,
 };
 
+/** Literature-grounded multiplicative exposure mitigation fractions for the choice simulator. */
 export const EXPOSURE_REDUCTION_FACTORS = {
   n95Mask: 0.38,
   hepaPurifier: 0.45,
@@ -215,4 +138,3 @@ export const EXPOSURE_REDUCTION_FACTORS = {
   minVentilationShiftFactor: 0.05,
   maxVentilationShiftFactor: 0.45,
 } as const;
-

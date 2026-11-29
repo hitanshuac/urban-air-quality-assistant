@@ -31,6 +31,14 @@ const OpenMeteoGeoSchema = z.object({
     .optional(),
 });
 
+const PINCODE_FETCH_TIMEOUT_MS = 6000;
+const INDIA_MIN_LAT = 6;
+const INDIA_MAX_LAT = 38;
+const INDIA_MIN_LON = 68;
+const INDIA_MAX_LON = 98;
+const COORD_PRECISION_SCALE = 100_000;
+
+/** Error raised when a 6-digit PIN code does not exist in India Post or geocoding records. */
 export class PincodeNotFoundError extends Error {
   constructor(pincode: string) {
     super(`Indian PIN code ${pincode} was not found.`);
@@ -38,6 +46,7 @@ export class PincodeNotFoundError extends Error {
   }
 }
 
+/** Error raised when upstream PIN code resolution endpoints fail or time out. */
 export class UpstreamPincodeError extends Error {
   constructor(message: string) {
     super(message);
@@ -49,7 +58,7 @@ function toIndiaCoord(latRaw: unknown, lonRaw: unknown): { lat: number; lon: num
   const lat = typeof latRaw === "number" ? latRaw : typeof latRaw === "string" && latRaw.trim() !== "" ? Number(latRaw) : Number.NaN;
   const lon = typeof lonRaw === "number" ? lonRaw : typeof lonRaw === "string" && lonRaw.trim() !== "" ? Number(lonRaw) : Number.NaN;
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  if (lat < 6 || lat > 38 || lon < 68 || lon > 98) return null;
+  if (lat < INDIA_MIN_LAT || lat > INDIA_MAX_LAT || lon < INDIA_MIN_LON || lon > INDIA_MAX_LON) return null;
   return { lat, lon };
 }
 
@@ -72,7 +81,7 @@ async function fallbackGeocodeDistrict(
 ): Promise<{ lat: number; lon: number } | null> {
   const queryName = district?.trim() || state.trim();
   const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(queryName)}&count=5&language=en&format=json&countryCode=IN`;
-  const res = await fetchImpl(url, { signal: AbortSignal.timeout(6000) });
+  const res = await fetchImpl(url, { signal: AbortSignal.timeout(PINCODE_FETCH_TIMEOUT_MS) });
   if (!res.ok) return null;
 
   const parsed = OpenMeteoGeoSchema.safeParse(await res.json());
@@ -89,6 +98,10 @@ async function fallbackGeocodeDistrict(
   return chosen ? { lat: chosen.latitude, lon: chosen.longitude } : null;
 }
 
+/**
+ * Resolves any 6-digit Indian PIN code via SQLite cache -> `india-pincode-api` centroid
+ * -> Open-Meteo district+state geocoding fallback, clamping coordinates to India bounds.
+ */
 export async function resolveIndianPincode(
   rawPin: string,
   options?: { db?: AirwatchDb; fetchImpl?: typeof fetch },
@@ -103,7 +116,7 @@ export async function resolveIndianPincode(
   const url = `https://aniket-thapa.github.io/india-pincode-api/pincodes/${pincode}.json`;
   let res: Response;
   try {
-    res = await fetchImpl(url, { signal: AbortSignal.timeout(6000) });
+    res = await fetchImpl(url, { signal: AbortSignal.timeout(PINCODE_FETCH_TIMEOUT_MS) });
   } catch (err) {
     logger.warn("pincode_api_network_error", { pincode, url: redactUrl(url), error: String(err) });
     throw new UpstreamPincodeError("India Pincode service timed out or failed.");
@@ -128,8 +141,8 @@ export async function resolveIndianPincode(
   if (validCoords.length > 0) {
     const sum = validCoords.reduce((acc, c) => ({ lat: acc.lat + c.lat, lon: acc.lon + c.lon }), { lat: 0, lon: 0 });
     coords = {
-      lat: Math.round((sum.lat / validCoords.length) * 100000) / 100000,
-      lon: Math.round((sum.lon / validCoords.length) * 100000) / 100000,
+      lat: Math.round((sum.lat / validCoords.length) * COORD_PRECISION_SCALE) / COORD_PRECISION_SCALE,
+      lon: Math.round((sum.lon / validCoords.length) * COORD_PRECISION_SCALE) / COORD_PRECISION_SCALE,
     };
   } else {
     coords = await fallbackGeocodeDistrict(district, state, fetchImpl);

@@ -19,8 +19,12 @@ import {
   type UserProfile,
 } from "@/lib/schemas";
 
+const DEFAULT_GEMINI_TIMEOUT_MS = 30_000;
+const MAX_CHAT_HISTORY_TURNS = 6;
+
 export type { GenAiLike };
 
+/** Optional overrides for server-side Gemini advisory and chat generation. */
 export interface GenAiClientOptions {
   apiKey?: string;
   model?: string;
@@ -28,6 +32,7 @@ export interface GenAiClientOptions {
   client?: GenAiLike;
 }
 
+/** Redacts email addresses, Indian phone numbers, and 12-digit ID numbers before LLM/log use. */
 export function scrubPii(input: string): string {
   return input
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[REDACTED_EMAIL]")
@@ -38,9 +43,13 @@ export function scrubPii(input: string): string {
 const resolveConfig = (options?: GenAiClientOptions) => ({
   overrideModel: options?.model?.trim() || process.env.GEMINI_MODEL?.trim() || undefined,
   apiKey: options?.apiKey !== undefined ? options.apiKey : process.env.GEMINI_API_KEY?.trim(),
-  timeoutMs: options?.timeoutMs ?? 30000,
+  timeoutMs: options?.timeoutMs ?? DEFAULT_GEMINI_TIMEOUT_MS,
 });
 
+/**
+ * Generates schema-enforced daily routine and indoor mitigation guidance grounded strictly
+ * in `snapshot` and `profile`, falling back honestly to deterministic CPCB guidance on failure.
+ */
 export async function generateGroundedAdvisory(
   snapshot: AirQualitySnapshot,
   profile: UserProfile,
@@ -79,6 +88,10 @@ export async function generateGroundedAdvisory(
   }
 }
 
+/**
+ * Generates a grounded English/Hinglish/Hindi chat answer strictly citing numbers present
+ * inside `snapshot`, `profile`, and deterministic simulator baselines.
+ */
 export async function generateGroundedChat(
   snapshot: AirQualitySnapshot,
   profile: UserProfile,
@@ -93,7 +106,7 @@ export async function generateGroundedChat(
     logger.warn("gemini_chat_fallback", { pincode: snapshot.pincode, reason: "GEMINI_API_KEY missing" });
     return buildDeterministicChatReply(snapshot, profile, cleanMsg, fallbackModelLabel, "GEMINI_API_KEY missing");
   }
-  const cleanHistory = history.slice(-6).map((t) => `${t.role.toUpperCase()}: ${scrubPii(t.content)}`).join("\n");
+  const cleanHistory = history.slice(-MAX_CHAT_HISTORY_TURNS).map((t) => `${t.role.toUpperCase()}: ${scrubPii(t.content)}`).join("\n");
   const contents = [
     buildXmlContext(snapshot, profile),
     cleanHistory ? `<chat_history>\n${cleanHistory}\n</chat_history>` : "",

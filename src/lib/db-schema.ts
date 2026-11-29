@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import type { PincodeLocation } from "@/lib/schemas";
 
+/** Server-side ETL run audit input written to `etl_run_logs`. */
 export interface EtlRunLogInput {
   pincode: string;
   startedAt: string;
@@ -59,6 +60,7 @@ export interface PincodeRow {
   resolved_source: PincodeLocation["resolvedSource"];
 }
 
+/** Initializes public environmental telemetry and operational audit tables in SQLite. */
 export function initAirwatchSchema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS pincodes (

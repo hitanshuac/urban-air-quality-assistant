@@ -16,12 +16,16 @@ interface ChatEntry {
   citedNumbers?: string[];
 }
 
+const MAX_HISTORY_TURNS_SENT = 8;
+const MAX_CITED_BADGES = 6;
+
 const STARTER_CHIPS = [
   "Is it safe to open windows right now?",
   "Aaj bahar walk kab karu aur khidki kab kholu?",
   "How much CO2 can I save by switching commute?",
 ];
 
+/** Grounded English & Hinglish assistant tab constrained strictly to active snapshot numbers. */
 export default function GroundedChatTab({ snapshot, profile }: GroundedChatTabProps) {
   const [messages, setMessages] = useState<ChatEntry[]>([]);
   const [draft, setDraft] = useState("");
@@ -40,7 +44,7 @@ export default function GroundedChatTab({ snapshot, profile }: GroundedChatTabPr
     const clean = text.trim();
     if (!clean || !snapshot || sending) return;
     setError(null);
-    const historyPayload = messages.slice(-8).map((m) => ({ role: m.role, content: m.content }));
+    const historyPayload = messages.slice(-MAX_HISTORY_TURNS_SENT).map((m) => ({ role: m.role, content: m.content }));
     setMessages((prev) => [...prev, { role: "user", content: clean }]);
     setDraft("");
     setSending(true);
@@ -121,7 +125,7 @@ export default function GroundedChatTab({ snapshot, profile }: GroundedChatTabPr
                       {msg.languageDetected}
                     </span>
                   )}
-                  {msg.citedNumbers.slice(0, 6).map((num, nIdx) => (
+                  {msg.citedNumbers.slice(0, MAX_CITED_BADGES).map((num, nIdx) => (
                     <span
                       key={`${num}-${nIdx}`}
                       className="rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-bold text-[#065F46] tabular-nums"

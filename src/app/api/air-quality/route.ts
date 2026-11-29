@@ -5,9 +5,15 @@ import { recordApiEvent } from "@/lib/event-log";
 import { PincodeNotFoundError, UpstreamPincodeError } from "@/lib/pincode-resolver";
 import { IndianPincodeSchema } from "@/lib/schemas";
 
+const MAX_VALIDATION_ISSUES = 3;
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+/**
+ * `GET /api/air-quality?pincode=110001[&refresh=true]`
+ * Resolves PIN coordinates and returns a Zod-validated live `AirQualitySnapshot`.
+ */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const t0 = Date.now();
   const rawPin = request.nextUrl.searchParams.get("pincode") ?? "";
@@ -22,7 +28,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json(
       {
         error: "Enter a valid 6-digit Indian PIN code (e.g. 110001).",
-        details: parsedPin.error.issues.slice(0, 3),
+        details: parsedPin.error.issues.slice(0, MAX_VALIDATION_ISSUES),
       },
       { status: 400 },
     );

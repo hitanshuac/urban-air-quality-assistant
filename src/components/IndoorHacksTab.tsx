@@ -14,6 +14,7 @@ const COST_LABELS = {
   uses_existing_hepa: { label: "Uses Your HEPA", cls: "border-[#BFDBFE] bg-[#EFF6FF] text-[#1E40AF]" },
 } as const;
 
+/** Setup-aware indoor mitigation cards with explicit outdoor-model estimation framing. */
 export default function IndoorHacksTab({ advisory, loading }: IndoorHacksTabProps) {
   if (loading && !advisory) {
     return (

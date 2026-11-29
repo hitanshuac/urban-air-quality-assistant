@@ -1,6 +1,9 @@
 import { getDb, type AirwatchDb, type ApiEventLogRow } from "@/lib/db";
 import { logger, redactUrl } from "@/lib/logger";
 
+const MAX_EVENT_TEXT_LENGTH = 240;
+
+/** Zero-PII operational telemetry record stored in `api_event_logs`. */
 export interface RecordApiEventInput {
   route: "/api/air-quality" | "/api/advisory" | "/api/chat";
   httpStatus: number;
@@ -21,7 +24,7 @@ function sanitizeEventText(raw: string | null | undefined): string | null {
     .replace(/(?:\+91[\s-]?)?[6-9]\d{9}\b/g, "[REDACTED_PHONE]")
     .replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, "[REDACTED_ID]")
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "[REDACTED_IP]");
-  return redacted.slice(0, 240);
+  return redacted.slice(0, MAX_EVENT_TEXT_LENGTH);
 }
 
 function resolveOutcome(httpStatus: number, aiMode?: string | null): "OK" | "FALLBACK" | "RATE_LIMITED" | "CLIENT_ERROR" | "ERROR" {
@@ -32,6 +35,7 @@ function resolveOutcome(httpStatus: number, aiMode?: string | null): "OK" | "FAL
   return "OK";
 }
 
+/** Emits structured operational logs and persists redacted API telemetry to SQLite. */
 export function recordApiEvent(input: RecordApiEventInput): void {
   const createdAtIso = new Date().toISOString();
   const durationMs = Math.max(0, Math.round(input.durationMs));
@@ -81,6 +85,7 @@ export function recordApiEvent(input: RecordApiEventInput): void {
   }
 }
 
+/** Queries the most recent Zero-PII API event rows for server-side audit checks. */
 export function getRecentApiEvents(limit = 50, db?: AirwatchDb): ApiEventLogRow[] {
   return (db ?? getDb()).getRecentApiEventLogs(limit);
 }

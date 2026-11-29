@@ -18,6 +18,13 @@ interface SmogForecastChartProps {
   snapshot: AirQualitySnapshot | null;
 }
 
+const PM25_SAFE_LIMIT_UGM3 = 60;
+const PM10_SAFE_LIMIT_UGM3 = 100;
+
+/**
+ * 24-hour IST smog area chart (`PM2.5` / `PM10` toggle) highlighting the lowest
+ * rolling 2-hour ventilation window and the CPCB 24h safe limit dashed threshold.
+ */
 export default function SmogForecastChart({ snapshot }: SmogForecastChartProps) {
   const [metric, setMetric] = useState<"pm25" | "pm10">("pm25");
   const [mounted, setMounted] = useState(false);
@@ -28,7 +35,7 @@ export default function SmogForecastChart({ snapshot }: SmogForecastChartProps) 
 
   if (!snapshot || snapshot.hourly24h.length === 0) return null;
 
-  const safeLimit = metric === "pm25" ? 60 : 100;
+  const safeLimit = metric === "pm25" ? PM25_SAFE_LIMIT_UGM3 : PM10_SAFE_LIMIT_UGM3;
   const strokeColor = metric === "pm25" ? "#1D4ED8" : "#0F766E";
   const fillColor = metric === "pm25" ? "#DBEAFE" : "#CCFBF1";
   const win = snapshot.bestVentilationWindow;

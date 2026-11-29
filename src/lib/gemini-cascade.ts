@@ -11,6 +11,12 @@ import {
 } from "@/lib/gemini-model-discovery";
 import { logger } from "@/lib/logger";
 
+const MAX_CASCADE_CANDIDATES = 10;
+const FAST_CANDIDATE_TIMEOUT_MS = 14_000;
+const RACE_BATCH_SIZE = 8;
+const RACE_BATCH_TIMEOUT_MS = 9500;
+
+/** Minimal `@google/genai` client subset required for discovery and JSON generation. */
 export interface GenAiLike extends ModelDiscoveryClient {
   models: ModelDiscoveryClient["models"] & {
     generateContent: (params: {
@@ -21,6 +27,7 @@ export interface GenAiLike extends ModelDiscoveryClient {
   };
 }
 
+/** Extracts a concise, human-readable failure reason from an upstream Gemini error. */
 export const getGeminiErrorReason = (err: unknown): string =>
   err instanceof Error ? (err.name === "AbortError" ? "Gemini request timed out" : err.message) : String(err);
 
@@ -107,6 +114,10 @@ async function raceBatch(
   }
 }
 
+/**
+ * Executes a schema-enforced Gemini JSON call using dynamically discovered candidates,
+ * prioritizing promoted healthy models and racing batches on transient 429/503/timeout faults.
+ */
 export async function callGeminiJson(
   ai: GenAiLike,
   overrideModel: string | undefined,
@@ -118,7 +129,7 @@ export async function callGeminiJson(
 ): Promise<{ text: string; usedModel: string }> {
   const candidates = (
     await getDynamicCandidateModels(ai, overrideModel, { bypassCache: !allowCascade, parentSignal })
-  ).slice(0, 10);
+  ).slice(0, MAX_CASCADE_CANDIDATES);
   if (candidates.length === 0) throw new Error("No eligible Gemini models discovered");
 
   if (!allowCascade) {
@@ -130,7 +141,7 @@ export async function callGeminiJson(
     const fastCandidate = candidates[0];
     idx = 1;
     try {
-      const hit = await attemptSingle(ai, fastCandidate, contents, systemInstruction, responseSchema, parentSignal, 14000);
+      const hit = await attemptSingle(ai, fastCandidate, contents, systemInstruction, responseSchema, parentSignal, FAST_CANDIDATE_TIMEOUT_MS);
       promoteDiscoveredModel(fastCandidate);
       return hit;
     } catch (err) {
@@ -140,10 +151,10 @@ export async function callGeminiJson(
 
   const remaining = candidates.slice(idx);
   let lastErr: unknown = new Error("All Gemini candidates failed");
-  for (let i = 0; i < remaining.length && !parentSignal.aborted; i += 8) {
-    const batch = remaining.slice(i, i + 8);
+  for (let i = 0; i < remaining.length && !parentSignal.aborted; i += RACE_BATCH_SIZE) {
+    const batch = remaining.slice(i, i + RACE_BATCH_SIZE);
     try {
-      return await raceBatch(ai, batch, contents, systemInstruction, responseSchema, parentSignal, 9500);
+      return await raceBatch(ai, batch, contents, systemInstruction, responseSchema, parentSignal, RACE_BATCH_TIMEOUT_MS);
     } catch (err) {
       lastErr = err instanceof AggregateError ? (err.errors[0] ?? err) : err;
       const code = getHttpCode(lastErr);

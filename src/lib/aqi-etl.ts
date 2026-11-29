@@ -1,40 +1,16 @@
-import {
-  computeCigaretteEquivalent,
-  computeCpcbNaqi,
-  computeHourlyAnalytics,
-  computeInversionRisk,
-} from "@/lib/cpcb-math";
+import { computeCigaretteEquivalent, computeCpcbNaqi, computeHourlyAnalytics, computeInversionRisk } from "@/lib/cpcb-math";
 import { getDb, type AirwatchDb } from "@/lib/db";
-import {
-  fetchOpenMeteoAq,
-  fetchOpenMeteoWeather,
-  fetchWaqiNearbyStations,
-  fetchWaqiStationConcentrations,
-  UpstreamAqiError,
-} from "@/lib/etl-clients";
+import { fetchOpenMeteoAq, fetchOpenMeteoWeather, fetchWaqiNearbyStations, UpstreamAqiError } from "@/lib/etl-clients";
+import { formatObservedIst, mergeWaqiTelemetry } from "@/lib/etl-merge";
 import { logger } from "@/lib/logger";
 import { resolveIndianPincode } from "@/lib/pincode-resolver";
-import { AirQualitySnapshotSchema, IndianPincodeSchema, type AirQualitySnapshot, type CityStationPoint, type PollutantKey } from "@/lib/schemas";
+import { AirQualitySnapshotSchema, IndianPincodeSchema, type AirQualitySnapshot, type CityStationPoint } from "@/lib/schemas";
 
-export function formatObservedIst(isoOrLocal: string): string {
-  const parsed = isoOrLocal.includes("Z") || isoOrLocal.includes("+")
-    ? new Date(isoOrLocal)
-    : new Date(`${isoOrLocal}+05:30`);
-  const safeDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
-  const datePart = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-  }).format(safeDate);
-  const timePart = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(safeDate);
-  return `${datePart}, ${timePart} IST`;
-}
+const SNAPSHOT_CACHE_TTL_MINUTES = 15;
 
+export { formatObservedIst };
+
+/** Dependency-injection and cache control options for {@link getAirQualitySnapshot}. */
 export interface EtlOptions {
   forceRefresh?: boolean;
   db?: AirwatchDb;
@@ -43,6 +19,11 @@ export interface EtlOptions {
   now?: Date;
 }
 
+/**
+ * Resolves an Indian 6-digit PIN code to coordinates, executes parallel live Open-Meteo
+ * and optional WAQI station fetches, computes deterministic CPCB NAQI + 24h analytics,
+ * caches the Zod-verified snapshot for 15 minutes in SQLite, and logs ETL telemetry.
+ */
 export async function getAirQualitySnapshot(
   rawPin: string,
   options?: EtlOptions,
@@ -56,7 +37,7 @@ export async function getAirQualitySnapshot(
   const t0 = Date.now();
 
   if (!options?.forceRefresh) {
-    const cached = db.getFreshSnapshot(pincode, 15, now.getTime());
+    const cached = db.getFreshSnapshot(pincode, SNAPSHOT_CACHE_TTL_MINUTES, now.getTime());
     if (cached) {
       db.insertEtlRunLog({
         pincode,
@@ -72,9 +53,6 @@ export async function getAirQualitySnapshot(
   }
 
   const sourcesCalled: string[] = [];
-  let fallbackTriggered = false;
-  let errorDetail: string | null = null;
-  let status: "OK" | "PARTIAL" | "ERROR" = "OK";
 
   try {
     const location = await resolveIndianPincode(pincode, { db, fetchImpl });
@@ -94,82 +72,40 @@ export async function getAirQualitySnapshot(
 
     const aq = aqRes.value;
     const weather = wxRes.value;
-    let cityStations: CityStationPoint[] = [];
-    let primarySource: "WAQI_STATION" | "OPEN_METEO_CAMS" = "OPEN_METEO_CAMS";
-    let isGriddedFallback = true;
-    let stationName = "Open-Meteo Gridded (ECMWF CAMS)";
-    let stationDistanceKm: number | null = null;
-    let observedAtIso = aq.observedAtIso;
-    const mergedConcentrations: Record<PollutantKey, number> = { ...aq.concentrations };
-    const convertedKeys = new Set<PollutantKey>();
+    const merged = await mergeWaqiTelemetry({
+      pincode,
+      aq,
+      waqiToken,
+      waqiResult: waqiRes,
+      db,
+      fetchImpl,
+    });
+    if (merged.calledWaqiFeed) sourcesCalled.push("waqi_feed");
 
-    if (waqiToken) {
-      if (waqiRes.status === "rejected") {
-        fallbackTriggered = true;
-        status = "PARTIAL";
-        errorDetail = `WAQI bounds failed: ${String(waqiRes.reason)}`;
-        logger.warn("waqi_bounds_fallback", { pincode, error: errorDetail });
-      } else {
-        cityStations = waqiRes.value;
-        db.upsertStations(cityStations);
-        const nearest = cityStations.find((s) => s.distanceKm <= 25);
-        if (!nearest) {
-          fallbackTriggered = true;
-          errorDetail = "No valid WAQI station within 25 km (<3h old)";
-        } else {
-          try {
-            sourcesCalled.push("waqi_feed");
-            const feed = await fetchWaqiStationConcentrations(nearest.uid, waqiToken, fetchImpl);
-            const entries = Object.entries(feed.concentrations) as [PollutantKey, number][];
-            if (entries.length === 0) {
-              fallbackTriggered = true;
-              status = "PARTIAL";
-              errorDetail = `WAQI station ${nearest.uid} returned empty iaqi`;
-            } else {
-              for (const [k, v] of entries) {
-                mergedConcentrations[k] = v;
-                convertedKeys.add(k);
-              }
-              primarySource = "WAQI_STATION";
-              isGriddedFallback = false;
-              stationName = nearest.name;
-              stationDistanceKm = nearest.distanceKm;
-              observedAtIso = feed.observedAtIso ?? nearest.observedAtIso;
-            }
-          } catch (feedErr) {
-            fallbackTriggered = true;
-            status = "PARTIAL";
-            errorDetail = `WAQI feed failed: ${String(feedErr)}`;
-            logger.warn("waqi_feed_fallback", { pincode, stationUid: nearest.uid, error: errorDetail });
-          }
-        }
-      }
-    }
-
-    const naqi = computeCpcbNaqi(mergedConcentrations, convertedKeys);
+    const naqi = computeCpcbNaqi(merged.mergedConcentrations, merged.convertedKeys);
     const analytics = computeHourlyAnalytics(aq.hourly24h);
+    const pm25Reading = naqi.readings.find((r) => r.key === "pm25")?.concentration ?? 0;
+
     const snapshot = AirQualitySnapshotSchema.parse({
       pincode,
       location,
       provenance: {
-        primarySource,
-        isGriddedFallback,
-        stationName,
-        stationDistanceKm,
-        observedAtIso,
-        observedAtIst: formatObservedIst(observedAtIso),
+        primarySource: merged.primarySource,
+        isGriddedFallback: merged.isGriddedFallback,
+        stationName: merged.stationName,
+        stationDistanceKm: merged.stationDistanceKm,
+        observedAtIso: merged.observedAtIso,
+        observedAtIst: formatObservedIst(merged.observedAtIso),
       },
       naqi: {
         value: naqi.value,
         category: naqi.category,
         dominantPollutant: naqi.dominantPollutant,
-        cigaretteEquivalentPerDay: computeCigaretteEquivalent(
-          naqi.readings.find((r) => r.key === "pm25")?.concentration ?? 0,
-        ),
+        cigaretteEquivalentPerDay: computeCigaretteEquivalent(pm25Reading),
         inversionRisk: computeInversionRisk({
           windSpeedKmh: weather.windSpeedKmh,
           humidityPct: weather.humidityPct,
-          pm25Ugm3: naqi.readings.find((r) => r.key === "pm25")?.concentration ?? 0,
+          pm25Ugm3: pm25Reading,
         }),
       },
       pollutants: naqi.readings,
@@ -177,7 +113,7 @@ export async function getAirQualitySnapshot(
       hourly24h: aq.hourly24h,
       periodAveragesPm25: analytics.periodAveragesPm25,
       bestVentilationWindow: analytics.bestVentilationWindow,
-      cityStations,
+      cityStations: merged.cityStations,
     });
 
     db.insertSnapshot(snapshot, now.toISOString());
@@ -187,9 +123,9 @@ export async function getAirQualitySnapshot(
       durationMs: Date.now() - t0,
       cacheHit: false,
       sourcesCalled,
-      fallbackTriggered,
-      status,
-      errorDetail,
+      fallbackTriggered: merged.fallbackTriggered,
+      status: merged.status,
+      errorDetail: merged.errorDetail,
     });
     return snapshot;
   } catch (err) {

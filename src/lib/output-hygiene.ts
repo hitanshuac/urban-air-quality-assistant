@@ -18,9 +18,11 @@ const SCHEMA_KEY_REWRITES: ReadonlyArray<[RegExp, string]> = [
   [/\bhasAirPurifier\b/gi, "home air purifier status"],
 ];
 
+/** Pattern detecting internal camelCase schema identifiers leaked into prose. */
 export const LEAKED_SCHEMA_KEYS_RE =
   /\b(reductionVsPeakPct|exposureReductionPct|periodAveragesPm25|bestVentilationWindow|avoidedCo2KgPerWeek|avoidedTailpipePm25GramsPerWeek|cigaretteEquivalentPerDay)\b/;
 
+/** Strips HTML/script tags and rewrites leaked internal camelCase schema keys to prose. */
 export function sanitizeModelText(input: string): string {
   let out = input
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
@@ -33,6 +35,7 @@ export function sanitizeModelText(input: string): string {
   return out.replace(/\s{2,}/g, " ").trim();
 }
 
+/** Sanitizes every user-visible string field inside an {@link AdvisoryPayload}. */
 export function sanitizeAdvisoryPayload(payload: AdvisoryPayload): AdvisoryPayload {
   return {
     headline: sanitizeModelText(payload.headline),
@@ -52,6 +55,7 @@ export function sanitizeAdvisoryPayload(payload: AdvisoryPayload): AdvisoryPaylo
   };
 }
 
+/** Sanitizes reply text and cited numeric tokens inside a {@link ChatPayload}. */
 export function sanitizeChatPayload(payload: ChatPayload): ChatPayload {
   return {
     reply: sanitizeModelText(payload.reply),

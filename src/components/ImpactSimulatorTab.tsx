@@ -18,6 +18,7 @@ const SWITCH_ITEMS: Array<{ key: keyof ChoiceSimulatorInput; label: string; sub:
   { key: "runHepaPurifier", label: "Run Sealed-Room HEPA Purifier", sub: "Applies when HEPA unit is operated indoors" },
 ];
 
+/** Interactive personal exposure & weekly avoided CO2 simulator backed by ARAI/IPCC math. */
 export default function ImpactSimulatorTab({ snapshot, profile, advisory }: ImpactSimulatorTabProps) {
   const [toggles, setToggles] = useState<ChoiceSimulatorInput>({
     switchToMetroOrBus: profile.commuteMode === "solo_car" || profile.commuteMode === "two_wheeler",

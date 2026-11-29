@@ -15,6 +15,10 @@ interface TopSearchBarProps {
   onSelectPersona: (persona: UserProfile) => void;
 }
 
+/**
+ * Sticky top navigation bar containing the 6-digit Indian PIN search, live provenance
+ * badge (`aria-live="polite"`), and 1-click evaluator persona strip.
+ */
 export default function TopSearchBar({
   activePin,
   activePersonaId,
@@ -115,6 +119,7 @@ export default function TopSearchBar({
 
         <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           <span
+            aria-live="polite"
             className="inline-flex max-w-[210px] items-center gap-1.5 truncate rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#065F46] tabular-nums sm:max-w-[320px]"
             title={provenanceLabel}
           >

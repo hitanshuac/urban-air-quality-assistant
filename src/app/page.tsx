@@ -2,11 +2,8 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
-import GroundedChatTab from "@/components/GroundedChatTab";
-import ImpactSimulatorTab from "@/components/ImpactSimulatorTab";
-import IndoorHacksTab from "@/components/IndoorHacksTab";
+import ActionHubTabs from "@/components/ActionHubTabs";
 import ProfileDrawer from "@/components/ProfileDrawer";
-import RoutineTab from "@/components/RoutineTab";
 import SmogForecastChart from "@/components/SmogForecastChart";
 import TelemetryPanel from "@/components/TelemetryPanel";
 import TopSearchBar from "@/components/TopSearchBar";
@@ -16,19 +13,19 @@ import type { AdvisoryResponse, AirQualitySnapshot, UserProfile } from "@/lib/sc
 const CityAqiMap = dynamic(() => import("@/components/CityAqiMap"), {
   ssr: false,
   loading: () => (
-    <div className="h-[260px] animate-pulse rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-4 lg:h-[320px]" />
+    <div
+      role="status"
+      aria-live="polite"
+      aria-label="Loading neighborhood air map"
+      className="h-[260px] animate-pulse rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-4 lg:h-[320px]"
+    />
   ),
 });
 
-type ActionTab = "routine" | "indoor" | "simulator" | "chat";
-
-const TABS: Array<{ id: ActionTab; label: string }> = [
-  { id: "routine", label: "Routine Planner" },
-  { id: "indoor", label: "Indoor Hacks" },
-  { id: "simulator", label: "Swaps & Simulator" },
-  { id: "chat", label: "Grounded Chat" },
-];
-
+/**
+ * Progressive-rendering main dashboard orchestrating non-blocking live PIN telemetry,
+ * dynamic MapLibre neighborhood map, 24h smog curve, and the 4-tab GenAI Action Hub.
+ */
 export default function HomePage() {
   const [profile, setProfile] = useState<UserProfile>(() => getDefaultPersona());
   const [activePersonaId, setActivePersonaId] = useState<string | null>(() => getDefaultPersona().id);
@@ -37,7 +34,6 @@ export default function HomePage() {
   const [loadingTelemetry, setLoadingTelemetry] = useState(true);
   const [loadingAdvisory, setLoadingAdvisory] = useState(true);
   const [pinError, setPinError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<ActionTab>("routine");
 
   const aqiAbortRef = useRef<AbortController | null>(null);
   const advAbortRef = useRef<AbortController | null>(null);
@@ -158,38 +154,12 @@ export default function HomePage() {
 
           <div className="col-span-12 space-y-4 lg:col-span-7">
             <ProfileDrawer profile={profile} homeSnapshot={snapshot} onChangeProfile={handleUpdateProfile} />
-
-            <section className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF]" aria-label="Personalized Action Hub">
-              <div className="no-scrollbar flex items-center gap-1 overflow-x-auto border-b border-[#E2E8F0] px-4" role="tablist">
-                {TABS.map((tab) => {
-                  const selected = activeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      id={`tab-${tab.id}`}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      aria-controls={`panel-${tab.id}`}
-                      onClick={() => setActiveTab(tab.id)}
-                      className={`relative shrink-0 whitespace-nowrap px-3.5 py-3.5 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] ${
-                        selected ? "text-[#1D4ED8]" : "text-[#475569] hover:text-[#0F172A]"
-                      }`}
-                    >
-                      {tab.label}
-                      {selected && <span className="absolute right-0 bottom-0 left-0 h-[3px] rounded-t-full bg-[#1D4ED8]" />}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div id={`panel-${activeTab}`} role="tabpanel" aria-labelledby={`tab-${activeTab}`} className="p-4 sm:p-5">
-                {activeTab === "routine" && <RoutineTab advisory={advisory} loading={loadingAdvisory} />}
-                {activeTab === "indoor" && <IndoorHacksTab advisory={advisory} loading={loadingAdvisory} />}
-                {activeTab === "simulator" && <ImpactSimulatorTab snapshot={snapshot} profile={profile} advisory={advisory} />}
-                {activeTab === "chat" && <GroundedChatTab snapshot={snapshot} profile={profile} />}
-              </div>
-            </section>
+            <ActionHubTabs
+              snapshot={snapshot}
+              profile={profile}
+              advisory={advisory}
+              loadingAdvisory={loadingAdvisory}
+            />
           </div>
         </div>
       </main>
